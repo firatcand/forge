@@ -1062,6 +1062,11 @@ test('replaying a completed payload without --resume reuses the task and its rel
     { payloadPath, forgeDir, repoRoot, json: true }, { trackerOverride: tracker },
   );
   assert.equal((await run()).exitCode, 0);
+  // A tracker rename has been pulled into the local snapshot before the retry.
+  const phasesPath = join(repoRoot, 'plans', 'phases.yaml');
+  const snapshot = readFileSync(phasesPath, 'utf8');
+  assert.ok(snapshot.includes(BASE_PAYLOAD.title));
+  writeFileSync(phasesPath, snapshot.replace(BASE_PAYLOAD.title, 'Renamed cache task'));
   // The same dependency can be supplied as a tracker identifier or local task id.
   writeFileSync(payloadPath, JSON.stringify({ ...BASE_PAYLOAD, depends_on: ['FORGE-90'] }));
   assert.equal((await run()).exitCode, 0);

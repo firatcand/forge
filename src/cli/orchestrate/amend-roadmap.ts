@@ -432,12 +432,12 @@ export async function runOrchestrateAmendRoadmap(
 
     // After a successful pull the next id advances. A retry without --resume
     // must still find the original delivery, even if dependency aliases changed.
-    // A title is only a lookup hint. Require a completed journal, the same
+    // Titles may change on pull. Require a completed journal, the same
     // tracker binding and the full request with canonical dependency ids.
     const resolvedIds = depResult.resolved.map((d) => d.taskId);
     const requestHash = amendPayloadHash({ ...payload, depends_on: resolvedIds });
     for (const task of phase.tasks) {
-      if (!task.tracker_issue_id || task.title !== payload.title) continue;
+      if (!task.tracker_issue_id) continue;
       let prior: AmendJournal | null;
       try {
         prior = readJournal(journalPaths(opts.forgeDir, task.id).completed);
