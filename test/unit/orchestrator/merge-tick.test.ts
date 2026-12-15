@@ -1023,6 +1023,14 @@ test('a settled tracker sync is never regressed by a late failure', async () => 
   assert.equal(readReconciliationRecord(fx.forgeDir, TASK)?.tracker_sync.status, 'done');
 });
 
+// Promotion awaits a dynamic import before reserving a tracker attempt.
+// A single event-loop turn cannot guarantee that the journal exists.
+function trackerStarted() {
+  let signal!: () => void;
+  const ready = new Promise<void>((resolve) => { signal = resolve; });
+  return { ready, signal };
+}
+
 // ─── Regressions from review round 3 ─────────────────────────────────────────
 
 test('an in-flight tracker attempt is WAITED on, not counted as exhausted', async () => {
@@ -1034,18 +1042,20 @@ test('an in-flight tracker attempt is WAITED on, not counted as exhausted', asyn
   const gate = new Promise<void>((r) => {
     release = r;
   });
+  const started = trackerStarted();
   const slow = harness({
     script: { mergeResult: MERGED_EXACT },
     trackerSyncMaxAttempts: 1,
     tracker: {
       markDone: async () => {
+        started.signal();
         await gate;
         return { ok: true as const };
       },
     },
   });
   const inFlight = run(fx, slow.deps);
-  await new Promise((r) => setImmediate(r));
+  await started.ready;
 
   const contender = harness({ script: { mergeResult: MERGED_EXACT }, trackerSyncMaxAttempts: 1, runId: 'other-run' });
   const res = await run(fx, contender.deps);
@@ -1112,6 +1122,7 @@ test('a stale tracker owner neither overwrites its successor nor raises a false 
   const gate = new Promise<void>((r) => {
     release = r;
   });
+  const started = trackerStarted();
   // Tick A stalls inside markDone and will answer LATE with a hard failure.
   const stale = harness({
     script: { mergeResult: MERGED_EXACT },
@@ -1119,13 +1130,14 @@ test('a stale tracker owner neither overwrites its successor nor raises a false 
     trackerSyncMaxAttempts: 5,
     tracker: {
       markDone: async () => {
+        started.signal();
         await gate;
         return { ok: false as const, retriable: false, detail: 'late non-retriable answer' };
       },
     },
   });
   const late = run(fx, stale.deps);
-  await new Promise((r) => setImmediate(r));
+  await started.ready;
 
   // Tick B takes the seat over (A's reservation is stale) and succeeds.
   const journalPath = join(fx.taskDir, 'reconciliation.json');
