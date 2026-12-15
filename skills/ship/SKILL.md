@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Push branch, run final gates (tests, secrets scan, conventional commit), open PR with Linear issue ID, mark issue In Review.
+description: Push branch, run final gates (tests, secrets scan, conventional commit), link the task in the PR and mark it In Review.
 tools: Bash(*), Read
 ---
 
@@ -74,22 +74,23 @@ If any gate fails, list what's missing. Do not proceed.
 ## Push and PR
 
 1. `git push origin HEAD`
-2. `gh pr create --base "$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)" --title "[LINEAR-ID] {title from issue}" --body "{description}"` — the PR base is the repo's default branch per the merge-to-main topology (ORCHESTRATOR.md §Branch / PR integration topology; was hardcoded `dev`, fixed by ADR `orchestrator-ship-auto-merge`)
+2. `gh pr create --base "$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)" --title "[TASK-ID] {title from issue}" --body "{description}"` — the PR base is the repo's default branch per the merge-to-main topology (ORCHESTRATOR.md §Branch / PR integration topology; was hardcoded `dev`, fixed by ADR `orchestrator-ship-auto-merge`)
 3. PR body template:
    - What changed (3-5 bullets)
    - Why
    - How to test
-   - Linked: closes #LINEAR-ID
+   - Link the existing task in the configured tracker. For GitHub, use one `Closes #42` line per completed task on the final PR targeting the default branch. Use the verified issue number (`GH-42` becomes `#42`). Qualify cross-repo links with `owner/repo`.
+   - For partial work or a stacked PR targeting another branch, use `Refs #42`. Check again when retargeting. For Linear or Notion, link the native issue or page.
    - **`### ⚠ SPEC changes since this task was claimed`** — ONLY when the
      SPEC-changes signal above returned a non-null `data`. List the commit
      summaries and add: "Other active tasks may also be affected — run
      `forge orchestrate spec-diff --all-active`." This section is informational;
      it documents the risk, it does not block the merge.
-4. Linear native sync: issue auto-moves to "In Review"
+4. Confirm In Review through the configured tracker or its integration. Leave the issue open until the final merge. Keep review fixes and test evidence on this PR.
 
 ## Output
 
-PR URL. Linear issue link. Reminder to run `/learn` if anything notable happened.
+PR URL. Task link. Reminder to run `/learn` if anything notable happened.
 
 After the PR is open, emit the second-opinion suggestion hint:
 

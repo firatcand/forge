@@ -14,6 +14,8 @@ Take a validated spec (BRIEF + PRD + SPEC + DESIGN) and produce a `phases.yaml` 
 - Validates as a DAG (no cyclic dependencies)
 - Has explicit gate_criteria per phase
 
+Plan one task per independently deliverable outcome. Keep its steps, decisions, tests and documentation together. A new worker or PR does not require another issue. Put release checks in phase gates.
+
 ## Phase 1 always
 
 The smallest end-to-end working slice. The user can interact with the product in dev with seed data. Foundation tasks dominate (auth, DB, design tokens, base shell, dev deploy).

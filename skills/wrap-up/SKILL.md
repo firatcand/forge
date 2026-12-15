@@ -88,7 +88,7 @@ Determine which task(s) to wrap up.
 For each in-scope task's branch:
 
 ```
-gh pr view <branch> --json state,mergedAt
+gh pr view <branch> --json state,mergedAt,baseRefName
 ```
 
 The PR must report `state: MERGED` (and a non-null `mergedAt`). If ANY in-scope
@@ -98,7 +98,13 @@ this skill does not delete remote branches.)
 
 ## Step 3 — Reconcile the tracker
 
-Pull the tracker's truth (the merged task is `Done`) into the local cache:
+Verify the PR completed the linked task on the repository's default branch.
+Leave partial tasks open. For a completed task, check the live issue. If it is
+still open, close it through the configured tracker and verify closure. This
+also covers manual merges and repositories with automatic closing disabled.
+Report any sync failure directly. Do not file a second issue.
+
+Pull the live tracker state into the local cache.
 
 ```
 forge orchestrate reconcile --pull

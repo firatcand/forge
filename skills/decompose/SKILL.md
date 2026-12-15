@@ -36,7 +36,8 @@ Delegate to the `product-decomposer` subagent.
 
 ## Hard rules
 
-- No XL tasks ship — split them
+- One issue per task. Group steps that deliver one result, including tests and review fixes. Put phase checks in `gate_criteria`.
+- No XL tasks ship — split them into independently testable outcomes.
 - Every phase has explicit gate_criteria
 - Dependency graph must be a DAG (validator catches cycles)
 

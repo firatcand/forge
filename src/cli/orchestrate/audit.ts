@@ -1005,7 +1005,7 @@ export const auditCreateIssuesHandler: VerbHandler = {
   // Band 'read': this verb RENDERS issue specs and mutates nothing (no tracker
   // connect/createIssue). The /audit skill files the specs out-of-band.
   band: 'read',
-  synopsis: 'Render one tracker-issue spec per audit finding (--work-order); the /audit skill files them out-of-band with labels.',
+  synopsis: 'Render audit drafts (--work-order) for grouping by task. Creates no issues.',
   async run(rest, opts) {
     const forgeDir = resolveForgeDir(rest, opts.cwd);
     const json = hasFlag(rest, 'json');

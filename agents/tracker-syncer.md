@@ -35,9 +35,11 @@ Adapters share the `Tracker` interface (`src/trackers/base.ts`): `createProject`
 ## /push-to-tracker flow
 
 1. Read `plans/phases.yaml`.
-2. `createProject(project.name, project.description)` → returns `{ id, url }`. Store as `source.project_id` + `source.tracker_url` (FORGE-127: both live in the `source` block — the top-level `tracker_url` and the long-removed top-level `tracker_project_id` are gone; `/reconcile --pull` migrates any legacy top-level keys into `source` automatically).
+2. Reuse the verified project in `source.project_id`. For initial setup only, `createProject(project.name, project.description)` → returns `{ id, url }`. Store as `source.project_id` + `source.tracker_url` (FORGE-127: both live in the `source` block — the top-level `tracker_url` and the long-removed top-level `tracker_project_id` are gone; `/reconcile --pull` migrates any legacy top-level keys into `source` automatically).
 3. For each phase, for each task:
-   - Build `CreateIssuePayload` with title, body (description + acceptance), `forgeTaskId` (the `P{phase}-T{nn}` id), `ownerType`, `acceptance` list, `dependsOn: []` (deferred to second pass).
+   - Check the live project, including closed issues. Reuse a verified `tracker_issue_id` or a unique matching `forgeTaskId` with consistent scope. Stage the existing ID and skip creation. Preserve closed issues.
+   - If the binding conflicts, the listing is incomplete, or the same work appears under another ID, resolve the match before writing. Never adopt by title alone. After an uncertain create, check again before retrying.
+   - Only for an unmatched task, build `CreateIssuePayload` with title, body (description + acceptance), `forgeTaskId` (the `P{phase}-T{nn}` id), `ownerType`, `acceptance` list, `dependsOn: []` (deferred to second pass).
    - `createIssue(payload)` → returns `Issue`. Stage `issue.id` in memory against the task.
 4. Second pass — for every task with `depends_on`, call `setBlockedBy(task._issueId, blocker._issueId)` once per blocker. Both issues must already exist.
 5. Write back into `phases.yaml`: `source.project_id`, `source.tracker_url` (FORGE-127), per-phase `tracker_milestone_id`, per-task `tracker_issue_id`. Tracker-specific config (Linear `team_id`, GitHub `repo`, Notion `database_id`) lives in `.forge/settings.yaml::tracker.config` and is not duplicated into `phases.yaml`.

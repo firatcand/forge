@@ -42,6 +42,12 @@ Some fields appear in more than one artifact; use this lookup instead of improvi
 
 **Rule for AI agents:** any "is this task done?" / "what's the active queue?" / "what's ready to pick up?" question MUST be answered by querying the tracker directly — `mcp__linear-server__get_issue` / `list_issues` for Linear, `gh issue view/list` for GitHub, `ntn` for Notion. Never grep `plans/phases.yaml` for status or for the dependency graph. `phases.yaml` is a local cache of both; only the tracker is authoritative.
 
+## One issue per task
+
+- Search the live tracker before creating an issue. Reuse the issue for the same deliverable. Split work only when each result can be accepted independently.
+- Keep implementation steps, decisions, tests, review fixes and evidence in the task or PR. Use the release checklist for deployment approvals and live verification.
+- Close an implementation issue when the final PR merges into the default branch. On GitHub use `Closes #42` on that PR and `Refs #42` on partial work. Verify closure after merge. A merge grants no release approval.
+
 ## Branch strategy
 
 - `main` → integration (protected, PRs only)

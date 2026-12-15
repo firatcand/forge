@@ -16,7 +16,7 @@ The user-facing audit driver. One invocation = one audit pass:
 2. Fan out one **read-only** Task subagent per prompt; each returns findings JSON.
 3. Assemble all findings → `audit collect` → filtered, validated work-order.
 4. Present the work-order (counts + path) and the read-only guarantee.
-5. Offer the next step (NOT built here): turning approved findings into issues.
+5. Keep findings in the work-order unless the user requests filing.
 
 ## Preconditions
 
@@ -98,34 +98,17 @@ Show the user:
   artifact written.
 - If `verify_configured` is false: the unverifiable-findings warning.
 
-## Step 5 — Offer to file issues (FORGE-180)
+## Step 5 — Keep findings in the work-order
 
-The audit produces a work-order, not changes. After the human reviews it, OFFER
-(do NOT auto-run) to file one tracker issue per finding:
+Stop at the work-order by default. Only file work the user requests. Group related findings by independently deliverable fix. Reuse existing issues and keep in-scope review fixes in the current PR.
 
 ```bash
 forge orchestrate audit create-issues --work-order <path-to-work-order.json> --json
 ```
 
-This verb is **RENDER-ONLY** — it mutates nothing. It reads the configured
-`tracker.type` and emits one issue SPEC per finding:
-`{ title, body, labels: ['audit', '<classification>'], finding_ref }` (and an
-`umbrella_spec` if `--umbrella <title>` is given). It refuses with
-`NO_TRACKER_CONFIGURED` when no tracker is configured.
+This **render-only** command returns one draft per finding and an optional `umbrella_spec`. Use these as source material. For each approved task, combine the relevant finding references and labels in one issue. Skip extra parent and child tickets. Check the live tracker before filing or retrying.
 
-**The skill files the specs out-of-band** (this is why classification→label is
-applied here, not in a payload — audit issues are NOT forge roadmap tasks, so
-they must NOT go through `createIssue`/`forgeTaskId`, which `reconcile`/`gc`
-would treat as managed tasks). For each spec, file an issue via the host tool for
-`tracker_type`, applying every label:
-
-- **github** → `gh issue create --title <title> --body <body> --label audit --label <classification>` (create the label first if missing).
-- **linear** → Linear MCP create-issue + attach the labels.
-- **notion** → Notion MCP create-page + set the classification as a property.
-
-If `--umbrella` was used, file the umbrella spec first and (optionally) reference
-it from each child. **Filing is NOT idempotent** — render + file once per
-work-order; re-running files duplicates.
+Use the configured host tool (GitHub, Linear or Notion) with the audit and classification labels. Keep audit findings outside the managed roadmap. Never add a `forgeTaskId` or use the roadmap `createIssue` adapter here.
 
 ## What the skill must NOT do
 

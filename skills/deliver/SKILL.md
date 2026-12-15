@@ -242,8 +242,9 @@ f. **One review + cross-review loop** — `/review` (primary) + `/second-opinion
    recommendation + what-happens-if-unanswered). On a HEADLESS run where a
    dispatched attempt exists, park instead via `forge orchestrate question ...
    --classification-file ...` (→ `/inbox`). Either way, do NOT merge.
-g. **One `/ship`** — push, final gates, open ONE PR whose body lists EVERY batch
-   ticket with a `Closes <ID>` line each, and mark each ticket In Review.
+g. **One `/ship`** — open one PR and mark each batch ticket In Review.
+   Use one GitHub `Closes #42` line per task this PR completes on the default
+   branch. Follow `/ship` for partial work and other trackers.
 h. **Merge policy** (single CI check per invocation — no watch). If
    `deliver.merge_policy: 'approval'`, report the PR and RETURN (park for a human
    merge). If `'auto'` (default), check CI ONCE:
@@ -255,7 +256,8 @@ h. **Merge policy** (single CI check per invocation — no watch). If
      `gh pr update-branch <pr>` and RETURN (next turn re-checks the rebased PR).
    - **red** → spawn a cwd-asserted fix subagent (within the cap) or escalate. Do
      NOT merge a red PR.
-i. **On confirmed merge** → mark EACH batch ticket **Done** on the tracker. Then
+i. **On confirmed merge** into the default branch, verify each completed task
+   is **Done** and close any still open. Leave partial tasks open. Then
    run **`/wrap-up`** ONCE on the shared worktree (keyed on the lead) — exactly as
    `/drive` runs `/wrap-up` after a per-ticket merge. `/wrap-up` owns the
    merged-gate, the `reconcile --pull`, and the worktree-removal eligibility +
