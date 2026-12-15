@@ -15,6 +15,8 @@ Skill ↔ verb split: this skill collects the fields, previews the plan, and con
 - `plans/phases.yaml` exists, validates, and has a `source:` stanza (tracker-bound). If there is no `source:` stanza, stop: run `/push-to-tracker` (greenfield) or `/reconcile --pull` first.
 - `.forge/settings.yaml` has a working `tracker:` block.
 
+Before adding a task, check the live tracker for the same outcome. Reuse the existing issue and keep changes to its scope, decisions and review fixes there or in the PR. Continue only for an independent deliverable.
+
 ## Step 1 — Collect fields
 
 Prompt the user for (one round, AskUserQuestion where it helps):
@@ -85,6 +87,8 @@ Parse the single JSON envelope on stdout:
 ```
 
 ## Step 4 — Report
+
+If `already_applied` is true, report the existing task ID and stop. A repeated request can reuse its completed journal when the phase, tracker binding and full request still match.
 
 ```
 ✓ /amend-roadmap: P2.5-T14 (FORGE-210) created — tracker + phases.yaml in sync.

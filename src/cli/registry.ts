@@ -94,7 +94,7 @@ export const CLI_VERBS: readonly RegistryEntry[] = [
   },
   {
     name: 'audit create-issues',
-    summary: 'Render one tracker-issue spec per audit finding (--work-order); the /audit skill files them out-of-band with classification labels.',
+    summary: 'Render audit drafts (--work-order) for grouping by task. Creates no issues.',
   },
   // ── Mutating band ──
   {

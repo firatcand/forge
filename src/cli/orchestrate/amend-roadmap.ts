@@ -430,6 +430,36 @@ export async function runOrchestrateAmendRoadmap(
       return { exitCode: emit(fail('INVALID_DEPENDENCY', depResult.error, false), { json }) };
     }
 
+    // After a successful pull the next id advances. A retry without --resume
+    // must still find the original delivery, even if dependency aliases changed.
+    // A title is only a lookup hint. Require a completed journal, the same
+    // tracker binding and the full request with canonical dependency ids.
+    const resolvedIds = depResult.resolved.map((d) => d.taskId);
+    const requestHash = amendPayloadHash({ ...payload, depends_on: resolvedIds });
+    for (const task of phase.tasks) {
+      if (!task.tracker_issue_id || task.title !== payload.title) continue;
+      let prior: AmendJournal | null;
+      try {
+        prior = readJournal(journalPaths(opts.forgeDir, task.id).completed);
+      } catch (e) {
+        return { exitCode: emit(fail('JOURNAL_INVALID', (e as Error).message, false), { json }) };
+      }
+      if (
+        prior?.completed_at && prior.task_id === task.id &&
+        prior.create_issue.identifier === task.tracker_issue_id &&
+        amendPayloadHash({ ...prior.payload, depends_on: prior.resolved_depends_on }) === requestHash
+      ) {
+        return {
+          exitCode: emit(ok({
+            task_id: task.id,
+            tracker_identifier: prior.create_issue.identifier,
+            tracker_issue_id: prior.create_issue.issue_id,
+            already_applied: true,
+          }), { json }),
+        };
+      }
+    }
+
     const taskId = computeNextTaskId(loaded.phases.phases, payload.phase);
     paths = journalPaths(opts.forgeDir, taskId);
 
@@ -439,7 +469,7 @@ export async function runOrchestrateAmendRoadmap(
       phase: payload.phase,
       payload,
       payload_hash: amendPayloadHash(payload),
-      resolved_depends_on: depResult.resolved.map((d) => d.taskId),
+      resolved_depends_on: resolvedIds,
       started_at: new Date().toISOString(),
       create_issue: { status: 'pending' },
       relations: depResult.resolved.map((d) => ({

@@ -51,7 +51,8 @@ truth), then reconciles its scratch note against them:
   planning; go to implement.
 - **implemented** — implementation commits exist on the branch beyond the plan →
   go to verify + review.
-- **in review** — a PR exists (`gh pr view`) → go to the merge-policy step.
+- **merged** — the final PR has merged into the default branch → go straight to step 11, including after a human merge.
+- **in review** — an open PR exists (`gh pr view`) → go to the merge-policy step.
 - **parked** — the ticket is `blocked_on_question` (a human decision is pending)
   → do **NOT** resume the review/fix loop; report that it is parked for a human
   and return. A parked ticket is resumed only after its question is answered.
@@ -274,9 +275,7 @@ gh pr view <pr> --json statusCheckRollup
 
 ### 11. Tracker Done
 
-On a confirmed merge, set the ticket Done through the tracker — suggest, don't
-force; via the proper tracker surface (every state change through the right
-channel).
+Verify the final PR merged into the default branch. Check the linked issue and close it through the configured tracker if still open. Leave partial work open. Report any sync failure on the same task. Deployment and live verification stay on the release checklist.
 
 ### 12. Wrap-up
 

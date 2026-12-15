@@ -12,6 +12,12 @@ A weak spec produces weak tasks produces weak code. Forge refuses to proceed whe
 
 When in doubt, demand more clarity. Half-done specs are the most expensive thing in software.
 
+### One issue per task
+
+Give each independently deliverable task one issue. Reuse existing work. Keep decisions, tests, documentation and review fixes with the change. For example, a form, its API and its tests can all deliver one password reset feature.
+
+Close the implementation issue when its final PR merges into the default branch. Record deployment and live checks on the release checklist. All required reviews and release approvals still apply.
+
 ## 2. Iron Law of Investigation — no fixes without root-cause analysis
 
 Three failed fix attempts is the limit. After that, stop and investigate fresh.

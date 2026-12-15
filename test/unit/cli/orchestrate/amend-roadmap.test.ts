@@ -1053,3 +1053,43 @@ test('drift warnings list active attempts after a successful amend', async (t) =
     ['FORGE-93'],
   );
 });
+
+test('replaying a completed payload without --resume reuses the task and its relations', async (t) => {
+  const buf = captureStdout(t);
+  const { repoRoot, forgeDir, payloadPath } = setupRepo();
+  const tracker = fakeTracker();
+  const run = () => runOrchestrateAmendRoadmap(
+    { payloadPath, forgeDir, repoRoot, json: true }, { trackerOverride: tracker },
+  );
+  assert.equal((await run()).exitCode, 0);
+  // The same dependency can be supplied as a tracker identifier or local task id.
+  writeFileSync(payloadPath, JSON.stringify({ ...BASE_PAYLOAD, depends_on: ['FORGE-90'] }));
+  assert.equal((await run()).exitCode, 0);
+  assert.equal(tracker.createCalls.length, 1);
+  assert.equal(tracker.blockedByCalls.length, 1);
+  assert.equal(lastJson(buf).data.task_id, 'P2-T03');
+  assert.equal(lastJson(buf).data.tracker_identifier, 'FORGE-200');
+  assert.equal(lastJson(buf).data.already_applied, true);
+});
+
+test('a shared title alone does not collapse distinct tasks', async (t) => {
+  captureStdout(t);
+  const { repoRoot, forgeDir, payloadPath } = setupRepo();
+  const issues: Issue[] = [{
+    id: 'uuid-90', identifier: 'FORGE-90', title: 'Existing tracker-backed task',
+    state: 'todo', blockerIds: [], forgeTaskId: 'P2-T01',
+  }];
+  const first = await runOrchestrateAmendRoadmap(
+    { payloadPath, forgeDir, repoRoot, json: true }, { trackerOverride: fakeTracker({ issues }) },
+  );
+  assert.equal(first.exitCode, 0);
+  const tracker = fakeTracker({ issues, createdId: { id: 'uuid-b', identifier: 'FORGE-201' } });
+  writeFileSync(payloadPath, JSON.stringify({
+    ...BASE_PAYLOAD, description: 'Cache local file reads.', acceptance: ['fewer file reads'],
+  }));
+  const result = await runOrchestrateAmendRoadmap(
+    { payloadPath, forgeDir, repoRoot, json: true }, { trackerOverride: tracker },
+  );
+  assert.equal(result.exitCode, 0);
+  assert.equal(tracker.createCalls.length, 1);
+});

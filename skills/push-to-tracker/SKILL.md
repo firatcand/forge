@@ -42,8 +42,8 @@ If `tracker.type` is unknown, surface the zod schema error verbatim (one of `lin
 
 Pass `tracker.type`, `tracker.config`, and `plans/phases.yaml` path. The agent dispatches to the right `Tracker` adapter (see `agents/tracker-syncer.md`). Concrete flow:
 
-1. `createProject(phases.project.name, phases.project.description)` — Linear Project / GitHub Milestone / Notion Database row.
-2. For each phase (in order), for each task: `createIssue({ title, body, forgeTaskId, ownerType, acceptance, dependsOn: [] })`. Stage the returned `issue.id` against the task in memory.
+1. Reuse the configured project. Call `createProject` only for a new project.
+2. Match each task against the live tracker as described in `tracker-syncer`. Reuse the verified issue ID. Call `createIssue` only for unmatched tasks. Stage both reused and new IDs for the dependency pass.
 3. Second pass — for every task with `depends_on`, call `setBlockedBy(task._issueId, blocker._issueId)` once per blocker. Two passes because adapters need both issues to exist before relating them.
 
 The agent classifies adapter errors via `src/trackers/errors.ts` codes and retries `TRANSPORT`/`TIMEOUT`/`RATE_LIMITED` per `BaseTracker.withRetry`.
@@ -69,7 +69,7 @@ All adapters write the same keys; the tracker-specific config (Linear `team_id`,
 Print:
 
 - Project URL
-- Issue count
+- Issues created and reused
 - Mode (tracker tooling vs offline)
 - "Updated phases.yaml committed."
 
