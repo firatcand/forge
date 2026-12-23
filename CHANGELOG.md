@@ -4,6 +4,24 @@ All notable changes to forge are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
+### Breaking Changes — Deterministic Clean-Slate Rewrite (96.9% Smaller)
+
+Forge is now a pure, deterministic CLI for delivering software from structured GitHub Issues in parallel git worktrees — with **zero system prompts**, **zero `CLAUDE.md`/`AGENTS.md` generation**, and **zero runtime npm dependencies**.
+
+#### Added
+- **Deterministic GitHub Issue Spec Validator (`forge issue create`, `forge issue validate`):** Enforces a strict vertical-slice Markdown schema (`## Spec`, `## Scope`, `## Acceptance Criteria`, optional `## Depends On`) so issues are detailed and independently deliverable.
+- **Deterministic Scope-Overlap Anti-Fragmentation Gate:** Rejects creating issues whose `## Scope` overlaps existing open Forge issues unless explicitly chained via `## Depends On`, preventing issue explosion and parallel edit collisions.
+- **Dependency-Aware Parallel Worktree Runner (`forge run`, `forge worktree`, `forge verify`, `forge ship`, `forge clean`):** Schedules maximal scope-disjoint ready waves up to configured `concurrency`, isolates each issue in `.forge/worktrees/issue-<N>` (`forge/issue-<N>`) with atomic PID-checked leases, runs `claude`, `codex`, `gemini`, or a custom `agentCommand` with only factual issue + optional root `SPEC.md` + verify commands, verifies deterministically, pushes, opens PRs (`Closes #N`), and optionally enables auto-merge.
+- **Formal Minimality Proof (`MINIMALITY.md`, `npm run prove:minimal`):** Mechanically verifies 0 runtime dependencies, 100% file reachability from `src/bin/forge.ts`, 100% runtime export irreducibility, 100% module irreducibility via automated ablation, and zero unused locals/params/unreachable statements.
+- **Self-dogfooding `forge.json`:** Forge now runs itself with `forge.json`.
+
+#### Removed
+- Deleted all system prompts, skills (`skills/`), agent personas (`agents/`), templates (`templates/`), methodology prose (`CLAUDE.md`, `AGENTS.md`, `ETHOS.md`, `CRITICAL.md`, `.forge/CONTEXT.md`), and legacy docs/specs/plans.
+- Deleted non-core subsystems: Linear & Notion trackers, Loom memory graph (`vendor/tree-sitter/` WASMs, SQLite/Postgres), web search, tripwire hooks, statusline, ephemeral ADRs, phase gates, retros, learnings, audits, second-opinion review routing, `phases.yaml` reconciliation, and v0.2–v0.4 migration shims.
+- Reduced `src/` from 205 files (57,293 LOC) to 9 files (1,963 LOC), runtime npm dependencies from 8 (+ 1 optional) to 0, and unpacked tarball size from ~15 MiB to 51.8 KiB.
+
 ## [0.4.5] - 2026-06-24
 
 ### Added

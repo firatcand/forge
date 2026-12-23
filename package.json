@@ -1,19 +1,13 @@
 {
   "name": "@firatcand/forge",
-  "version": "0.4.5",
-  "description": "A lightweight framework for shipping software products from idea to production with AI coding agents (Claude Code, Codex CLI, Cursor, Gemini)",
+  "version": "1.0.0",
+  "description": "Deterministic GitHub issue spec validator and parallel git worktree runner for coding agents (Claude Code, Codex, Gemini)",
   "type": "module",
   "bin": {
-    "forge": "dist/bin/forge.cjs",
-    "forge-sync-status-render": "dist/bin/sync-status-render.cjs"
+    "forge": "dist/forge.cjs"
   },
   "files": [
     "dist/",
-    "skills/",
-    "agents/",
-    "templates/",
-    "vendor/",
-    "ETHOS.md",
     "README.md",
     "LICENSE"
   ],
@@ -22,42 +16,22 @@
   },
   "scripts": {
     "build": "tsdown",
-    "lint": "eslint .",
+    "lint": "eslint --max-warnings 0 .",
     "typecheck": "tsc --noEmit",
     "test": "node --test --import tsx 'test/**/*.test.ts'",
     "test:pack": "node scripts/test-pack.mjs",
-    "lint:test-helpers": "node scripts/lint-test-helpers.mjs",
-    "forge:render-context": "node --import tsx scripts/forge-render-context.mjs",
+    "prove:minimal": "node scripts/verify-minimality.mjs",
     "dev": "tsx watch src/bin/forge.ts"
   },
-  "dependencies": {
-    "@inquirer/prompts": "^7.0.0",
-    "@linear/sdk": "^84.0.0",
-    "chalk": "^5.3.0",
-    "execa": "^9.5.0",
-    "uuid": "^11.1.1",
-    "web-tree-sitter": "0.22.6",
-    "yaml": "^2.8.4",
-    "zod": "^3.25.76"
-  },
-  "optionalDependencies": {
-    "pg": "^8.13.0"
-  },
+  "dependencies": {},
   "keywords": [
     "claude-code",
-    "claude",
     "codex",
-    "cursor",
     "gemini",
-    "ai-agent",
-    "agentic-coding",
-    "framework",
-    "skills",
-    "subagents",
-    "compound-engineering",
-    "product-development",
-    "linear",
-    "github"
+    "github-issues",
+    "git-worktree",
+    "parallel-agents",
+    "deterministic"
   ],
   "author": "Firat Can Basarir",
   "license": "MIT",
@@ -70,12 +44,8 @@
     "url": "https://github.com/firatcand/forge/issues"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.2.0",
     "@types/node": "22.17.2",
-    "@types/pg": "^8.11.0",
-    "@types/uuid": "^10.0.0",
     "eslint": "^10.4.1",
-    "tree-sitter-wasms": "0.1.13",
     "tsdown": "0.22.0",
     "tsx": "^4.22.4",
     "typescript": "6.0.3",

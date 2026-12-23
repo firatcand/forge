@@ -4,6 +4,8 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
@@ -16,5 +18,5 @@
     "types": ["node"]
   },
   "include": ["src/**/*", "test/**/*", "tsdown.config.ts"],
-  "exclude": ["node_modules", "dist", "lib", "bin"]
+  "exclude": ["node_modules", "dist"]
 }

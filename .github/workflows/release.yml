@@ -88,9 +88,11 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm test
       - run: npm run build
       - run: npm run test:pack
+      - run: npm run prove:minimal
       - uses: actions/upload-artifact@v4
         with:
           name: dist-node-${{ matrix.node-version }}
@@ -121,8 +123,8 @@ jobs:
         with:
           name: dist-node-${{ matrix.node-version }}
           path: dist
-      - run: node dist/bin/forge.cjs --version
-      - run: node dist/bin/forge.cjs --help
+      - run: node dist/forge.cjs --version
+      - run: node dist/forge.cjs --help
 
   publish:
     name: npm publish --provenance

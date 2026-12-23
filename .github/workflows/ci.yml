@@ -6,8 +6,6 @@ on:
   push:
     branches: [main]
 
-# Cancel superseded PR runs to avoid runner pile-up; preserve every run on
-# main so the merge history is fully recorded.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -28,11 +26,7 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run typecheck
-      # Non-blocking: surfaces lint findings in the job log without gating
-      # merges. Warnings don't fail the step; continue-on-error keeps even a
-      # future error-level rule from blocking until the team opts in.
       - run: npm run lint
-        continue-on-error: true
 
   test:
     name: test
@@ -48,27 +42,8 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
       - run: npm ci
-      - run: npm run lint:test-helpers
       - run: npm test
-
-  e2e:
-    name: e2e
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: ['22.x', '24.x']
-        fixture: ['github', 'linear', 'notion']
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'npm'
-      - run: npm ci
-      # The migrate smoke shells out to dist/bin/forge.cjs, so build first.
-      - run: npm run build
-      - run: FORGE_E2E_FIXTURE=${{ matrix.fixture }} node --test --import tsx test/integration/cli/orchestrate/lifecycle.e2e.test.ts
+      - run: npm run prove:minimal
 
   build:
     name: build
@@ -86,6 +61,7 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run build
+      - run: npm run test:pack
       - uses: actions/upload-artifact@v4
         with:
           name: dist-node-${{ matrix.node-version }}
@@ -102,13 +78,6 @@ jobs:
       matrix:
         node-version: ['22.x', '24.x']
     steps:
-      # We DO need checkout + npm ci (prod-only) here: tsdown deliberately
-      # marks `dependencies` as external (the correct shape for an npm
-      # package), so the CJS bundle resolves chalk/zod/etc. from
-      # node_modules at runtime. End users get those deps installed by npm
-      # when they run `npm install @firatcand/forge`; the smoke job
-      # mirrors that — install prod deps only, then exercise the bundled
-      # entrypoint exactly as a user would.
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -119,25 +88,8 @@ jobs:
         with:
           name: dist-node-${{ matrix.node-version }}
           path: dist
-      # --version exits before any chalk/help-text rendering; --help
-      # exercises the full command-registration path including coloured
-      # output. Both together cover the chalk-v5 / top-level-await /
-      # dual-format bug classes documented in
-      # docs/learnings/2026-Q2/ship-gates-missed-build-step.md.
-      - run: node dist/bin/forge.cjs --version
-      - run: node dist/bin/forge.cjs --help
-
-  pack:
-    name: pack
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.x'
-          cache: 'npm'
-      - run: npm ci
-      - run: npm run test:pack
+      - run: node dist/forge.cjs --version
+      - run: node dist/forge.cjs --help
 
   gitleaks:
     name: gitleaks
@@ -145,9 +97,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # fetch-depth: 0 lets gitleaks-action compare against the PR base
-          # for diff mode. On push events the action falls back to a full
-          # history scan automatically.
           fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v2
         env:
