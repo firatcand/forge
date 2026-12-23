@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG_FILE, initConfig, loadConfig, type AgentKind } from '../config.ts';
 import { createGitHubClient } from '../github.ts';
-import { runIssues, shipIssue } from '../pipeline.ts';
+import { resolveExternalDependencies, runIssues, shipIssue } from '../pipeline.ts';
 import { findScopeConflicts, scheduleIssues } from '../scope.ts';
 import { parseAndValidateSpec } from '../spec.ts';
 import { runVerify } from '../verify.ts';
@@ -66,7 +66,7 @@ function printHelp(version: string): void {
       '  forge ship <N>                                         Verify, commit, push, open PR (Closes #N)',
       '  forge run [--issue <N>] [--concurrency <k>]            Run ready issues in parallel worktrees',
       '            [--agent claude|codex|gemini] [--dry-run] [--once] [--json]',
-      '  forge clean [--all]                                    Remove worktrees/branches for closed issues',
+      '  forge clean [--all] [--force]                          Remove worktrees/branches for closed issues',
       '  forge --version | --help',
       '',
       'Required GitHub issue spec sections:',
@@ -178,11 +178,13 @@ async function handleIssue(args: readonly string[], cwd: string): Promise<number
 
   if (sub === 'list') {
     const issues = await gh.listIssues({ label: config.issueLabel, state: 'all' });
+    const resolvedDeps = await resolveExternalDependencies(issues, gh, limits);
     const active = listActiveLeases(cwd);
     const plan = scheduleIssues(issues, {
       limits,
       concurrency: config.concurrency,
       activeIssues: active,
+      resolvedDependencies: resolvedDeps,
     });
     const onlyReady = rest.includes('--ready');
     const asJson = rest.includes('--json');
@@ -311,14 +313,18 @@ async function main(): Promise<number> {
 
   if (cmd === 'clean') {
     const all = rest.includes('--all');
+    const force = rest.includes('--force');
     let target: ReadonlySet<number> | 'all' = 'all';
     if (!all) {
       const closed = await gh.listIssues({ label: config.issueLabel, state: 'closed' });
       target = new Set(closed.map((i) => i.number));
     }
-    const removed = await cleanWorktrees(cwd, config, target);
+    const { removed, skipped } = await cleanWorktrees(cwd, config, target, { force });
     console.log(`Removed ${removed.length} worktree(s).`);
-    return 0;
+    for (const s of skipped) {
+      console.error(`Skipped ${s.path}: ${s.reason}`);
+    }
+    return skipped.length > 0 ? 1 : 0;
   }
 
   throw new Error(`Unknown command "${cmd}". Run \`forge --help\` for usage.`);

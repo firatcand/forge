@@ -41,7 +41,7 @@ Let $V$ be the set of all source files in `src/`. $|V| = 9$, with a strict one-t
 | [src/worktree.ts](src/worktree.ts) | $R_5$ | `issueBranch`, `ensureWorktree`, `acquireLease`, `listActiveLeases`, `commitAllIfDirty`, `pushBranch`, `cleanWorktrees` | `src/pipeline.ts`, `src/bin/forge.ts` |
 | [src/agent.ts](src/agent.ts) | $R_6$ | `buildTaskPayload`, `runAgent` | `src/pipeline.ts` |
 | [src/verify.ts](src/verify.ts) | $R_7$ | `runVerify` | `src/pipeline.ts`, `src/bin/forge.ts` |
-| [src/pipeline.ts](src/pipeline.ts) | $R_8$ | `shipIssue`, `runIssues` | `src/bin/forge.ts` |
+| [src/pipeline.ts](src/pipeline.ts) | $R_8$ | `resolveExternalDependencies`, `shipIssue`, `runIssues` | `src/bin/forge.ts` |
 | [src/bin/forge.ts](src/bin/forge.ts) | $R_9$ | *(CLI binary entrypoint)* | User / OS shell |
 
 ---
@@ -78,7 +78,7 @@ Hence $\forall S \subsetneq V$, $S$ fails to satisfy $R$. No module can be remov
 | Metric | Before (v0.4.5) | After (v1.0.0) | Reduction |
 |---|---|---|---|
 | `src/` files | 205 | 9 | **-95.6%** |
-| `src/` lines of code | 57,293 | 1,772 | **-96.9%** |
+| `src/` lines of code | 57,293 | 1,963 | **-96.6%** |
 | Prompt / skill / agent / template files | 75+ (5,600+ LOC) | 0 | **-100%** |
 | Runtime npm dependencies | 8 (+ 1 optional) | 0 | **-100%** |
-| Published tarball (unpacked) | ~15+ MiB | 46.3 KiB | **-99.7%** |
+| Published tarball (unpacked) | ~15+ MiB | 51.8 KiB | **-99.7%** |

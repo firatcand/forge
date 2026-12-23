@@ -119,9 +119,8 @@ function detectBaseBranch(cwd: string): string {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-    const parts = ref.split('/');
-    const name = parts[parts.length - 1];
-    if (name) return name;
+    const name = ref.replace(/^refs\/remotes\/origin\//, '');
+    if (name && name !== ref) return name;
   } catch {
     // Fall back to current branch or 'main'.
   }

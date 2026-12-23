@@ -16,6 +16,18 @@ export interface VerifyResult {
 const MAX_STEP_OUTPUT_CHARS = 32 * 1024;
 const DEFAULT_STEP_TIMEOUT_MS = 10 * 60 * 1000;
 
+function killProcessTree(pid: number | undefined, signal: NodeJS.Signals, fallback: () => void): void {
+  if (pid && process.platform !== 'win32') {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch {
+      // Fall through to direct child kill.
+    }
+  }
+  fallback();
+}
+
 function runStep(
   cwd: string,
   command: string,
@@ -26,12 +38,14 @@ function runStep(
     const child = spawn(command, {
       cwd,
       shell: true,
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
     let output = '';
     let timedOut = false;
     let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
 
     const append = (chunk: Buffer | string) => {
       output += chunk.toString();
@@ -43,17 +57,11 @@ function runStep(
     child.stdout?.on('data', append);
     child.stderr?.on('data', append);
 
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGTERM');
-      setTimeout(() => child.kill('SIGKILL'), 5_000).unref();
-    }, timeoutMs);
-    timer.unref();
-
     const finish = (exitCode: number) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
       resolvePromise({
         command,
         ok: !timedOut && exitCode === 0,
@@ -62,6 +70,19 @@ function runStep(
         output: timedOut ? `${output}\n[timed out after ${timeoutMs}ms]` : output,
       });
     };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killProcessTree(child.pid, 'SIGTERM', () => child.kill('SIGTERM'));
+      killTimer = setTimeout(() => {
+        killProcessTree(child.pid, 'SIGKILL', () => child.kill('SIGKILL'));
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(-1);
+      }, 2_000);
+      killTimer.unref();
+    }, timeoutMs);
+    timer.unref();
 
     child.on('error', (err) => {
       append(`\nverify error: ${err.message}\n`);

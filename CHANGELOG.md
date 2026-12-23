@@ -20,7 +20,7 @@ Forge is now a pure, deterministic CLI for delivering software from structured G
 #### Removed
 - Deleted all system prompts, skills (`skills/`), agent personas (`agents/`), templates (`templates/`), methodology prose (`CLAUDE.md`, `AGENTS.md`, `ETHOS.md`, `CRITICAL.md`, `.forge/CONTEXT.md`), and legacy docs/specs/plans.
 - Deleted non-core subsystems: Linear & Notion trackers, Loom memory graph (`vendor/tree-sitter/` WASMs, SQLite/Postgres), web search, tripwire hooks, statusline, ephemeral ADRs, phase gates, retros, learnings, audits, second-opinion review routing, `phases.yaml` reconciliation, and v0.2–v0.4 migration shims.
-- Reduced `src/` from 205 files (57,293 LOC) to 9 files (1,772 LOC), runtime npm dependencies from 8 (+ 1 optional) to 0, and unpacked tarball size from ~15 MiB to 46.3 KiB.
+- Reduced `src/` from 205 files (57,293 LOC) to 9 files (1,963 LOC), runtime npm dependencies from 8 (+ 1 optional) to 0, and unpacked tarball size from ~15 MiB to 51.8 KiB.
 
 ## [0.4.5] - 2026-06-24
 

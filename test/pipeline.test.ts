@@ -120,6 +120,29 @@ describe('R8: parallel execution & ship pipeline (src/pipeline.ts)', () => {
         () => shipIssue({ cwd: repoDir, config: failConfig, gh, issueNumber: 1 }),
         /Verification failed/,
       );
+
+      // Selected --issue N enforces readiness checks (blocked on open #1)
+      await assert.rejects(
+        () => runIssues({ cwd: repoDir, config, gh, issueNumber: 4 }),
+        /not ready: waiting on #1/,
+      );
+
+      // Failed agent preserves output tail in error message
+      const failRun = await runIssues({
+        cwd: repoDir,
+        config,
+        gh,
+        issueNumber: 1,
+        runAgentFn: async () => ({
+          ok: false,
+          exitCode: 1,
+          timedOut: false,
+          durationMs: 3,
+          output: 'fatal: missing API key',
+        }),
+      });
+      assert.equal(failRun[0]!.status, 'failed');
+      assert.match(failRun[0]!.error ?? '', /missing API key/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

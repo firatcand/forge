@@ -2,7 +2,7 @@ import { buildTaskPayload, runAgent } from './agent.ts';
 import type { ForgeConfig } from './config.ts';
 import type { GitHubClient, GitHubIssue } from './github.ts';
 import { scheduleIssues, type ReadyIssue } from './scope.ts';
-import { parseAndValidateSpec } from './spec.ts';
+import { parseAndValidateSpec, type SpecLimits } from './spec.ts';
 import { runVerify } from './verify.ts';
 import {
   acquireLease,
@@ -29,6 +29,38 @@ export interface RunIssueOutcome {
   readonly durationMs: number;
 }
 
+const MAX_ERROR_TAIL_CHARS = 2_000;
+
+export async function resolveExternalDependencies(
+  issues: readonly GitHubIssue[],
+  gh: GitHubClient,
+  limits: SpecLimits,
+): Promise<Map<number, 'OPEN' | 'CLOSED'>> {
+  const known = new Set(issues.map((i) => i.number));
+  const external = new Set<number>();
+  for (const issue of issues) {
+    if (issue.state !== 'OPEN') continue;
+    const parsed = parseAndValidateSpec(issue.body, limits);
+    if (!parsed.ok) continue;
+    for (const dep of parsed.parsed.dependsOn) {
+      if (!known.has(dep)) external.add(dep);
+    }
+  }
+
+  const resolved = new Map<number, 'OPEN' | 'CLOSED'>();
+  await Promise.all(
+    [...external].map(async (depNum) => {
+      try {
+        const dep = await gh.getIssue(depNum);
+        resolved.set(depNum, dep.state);
+      } catch {
+        // Leave unresolved (treated as not closed).
+      }
+    }),
+  );
+  return resolved;
+}
+
 export async function shipIssue(opts: {
   readonly cwd: string;
   readonly config: ForgeConfig;
@@ -36,60 +68,66 @@ export async function shipIssue(opts: {
   readonly issueNumber: number;
   readonly worktreePath?: string;
   readonly issue?: GitHubIssue;
+  readonly holdLease?: boolean;
 }): Promise<ShipResult> {
-  const issue = opts.issue ?? (await opts.gh.getIssue(opts.issueNumber));
-  const wt = opts.worktreePath
-    ? { issueNumber: opts.issueNumber, branch: issueBranch(opts.issueNumber), path: opts.worktreePath }
-    : await ensureWorktree(opts.cwd, opts.config, opts.issueNumber);
+  const lease = opts.holdLease === false ? null : acquireLease(opts.cwd, opts.issueNumber);
+  try {
+    const issue = opts.issue ?? (await opts.gh.getIssue(opts.issueNumber));
+    const wt = opts.worktreePath
+      ? { issueNumber: opts.issueNumber, branch: issueBranch(opts.issueNumber), path: opts.worktreePath }
+      : await ensureWorktree(opts.cwd, opts.config, opts.issueNumber);
 
-  const verify = await runVerify(wt.path, opts.config.verify, {
-    timeoutMs: opts.config.timeoutMs,
-  });
-  if (!verify.ok) {
-    const failed = verify.steps[verify.steps.length - 1]!;
-    throw new Error(
-      `Verification failed for #${opts.issueNumber} on "${failed.command}" (exit ${failed.exitCode}):\n${failed.output.trim()}`,
+    const verify = await runVerify(wt.path, opts.config.verify, {
+      timeoutMs: opts.config.timeoutMs,
+    });
+    if (!verify.ok) {
+      const failed = verify.steps[verify.steps.length - 1]!;
+      throw new Error(
+        `Verification failed for #${opts.issueNumber} on "${failed.command}" (exit ${failed.exitCode}):\n${failed.output.trim()}`,
+      );
+    }
+
+    const hasCommits = await commitAllIfDirty(
+      wt.path,
+      opts.config.baseBranch,
+      `feat: resolve #${issue.number} ${issue.title}`,
     );
-  }
+    if (!hasCommits) {
+      throw new Error(`No changes produced for #${opts.issueNumber}; refusing to open empty PR.`);
+    }
 
-  const hasCommits = await commitAllIfDirty(
-    wt.path,
-    opts.config.baseBranch,
-    `feat: resolve #${issue.number} ${issue.title}`,
-  );
-  if (!hasCommits) {
-    throw new Error(`No changes produced for #${opts.issueNumber}; refusing to open empty PR.`);
-  }
+    await pushBranch(wt.path, wt.branch);
 
-  await pushBranch(wt.path, wt.branch);
+    const existing = await opts.gh.findOpenPr(wt.branch);
+    const pr =
+      existing ??
+      (await opts.gh.createPr({
+        branch: wt.branch,
+        baseBranch: opts.config.baseBranch,
+        title: `${issue.title} (#${issue.number})`,
+        body: `Closes #${issue.number}\n\nVerified with:\n${
+          opts.config.verify.length > 0
+            ? opts.config.verify.map((c) => `- \`${c}\``).join('\n')
+            : '- (no verify commands configured)'
+        }\n`,
+      }));
 
-  const existing = await opts.gh.findOpenPr(wt.branch);
-  const pr =
-    existing ??
-    (await opts.gh.createPr({
+    let autoMergeEnabled = false;
+    if (opts.config.autoMerge) {
+      await opts.gh.enableAutoMerge(pr.number);
+      autoMergeEnabled = true;
+    }
+
+    return {
+      issueNumber: issue.number,
       branch: wt.branch,
-      baseBranch: opts.config.baseBranch,
-      title: `${issue.title} (#${issue.number})`,
-      body: `Closes #${issue.number}\n\nVerified with:\n${
-        opts.config.verify.length > 0
-          ? opts.config.verify.map((c) => `- \`${c}\``).join('\n')
-          : '- (no verify commands configured)'
-      }\n`,
-    }));
-
-  let autoMergeEnabled = false;
-  if (opts.config.autoMerge) {
-    await opts.gh.enableAutoMerge(pr.number);
-    autoMergeEnabled = true;
+      prUrl: pr.url,
+      prNumber: pr.number,
+      autoMergeEnabled,
+    };
+  } finally {
+    lease?.release();
   }
-
-  return {
-    issueNumber: issue.number,
-    branch: wt.branch,
-    prUrl: pr.url,
-    prNumber: pr.number,
-    autoMergeEnabled,
-  };
 }
 
 async function executeOne(opts: {
@@ -117,12 +155,14 @@ async function executeOne(opts: {
       prompt,
     });
     if (!agentRes.ok) {
+      const header = agentRes.timedOut
+        ? `agent timed out after ${opts.config.timeoutMs}ms`
+        : `agent exited with code ${agentRes.exitCode}`;
+      const tail = agentRes.output.trim().slice(-MAX_ERROR_TAIL_CHARS);
       return {
         issueNumber: opts.issue.number,
         status: 'failed',
-        error: agentRes.timedOut
-          ? `agent timed out after ${opts.config.timeoutMs}ms`
-          : `agent exited with code ${agentRes.exitCode}`,
+        error: tail.length > 0 ? `${header}\n${tail}` : header,
         durationMs: Date.now() - startedAt,
       };
     }
@@ -134,6 +174,7 @@ async function executeOne(opts: {
       gh: opts.gh,
       issueNumber: opts.issue.number,
       worktreePath: wt.path,
+      holdLease: false,
       issue: {
         number: opts.issue.number,
         title: opts.issue.title,
@@ -181,9 +222,40 @@ export async function runIssues(opts: {
 
   if (opts.issueNumber !== undefined) {
     const issue = await opts.gh.getIssue(opts.issueNumber);
-    const parsed = parseAndValidateSpec(issue.body, limits);
-    if (!parsed.ok) {
-      throw new Error(`Issue #${issue.number} failed spec validation:\n- ${parsed.errors.join('\n- ')}`);
+    if (issue.state !== 'OPEN') {
+      throw new Error(`Issue #${issue.number} is ${issue.state}, expected OPEN.`);
+    }
+    const allIssues = await opts.gh.listIssues({ label: opts.config.issueLabel, state: 'all' });
+    const withTarget = allIssues.some((i) => i.number === issue.number)
+      ? allIssues
+      : [...allIssues, issue];
+    const resolvedDeps = await resolveExternalDependencies(withTarget, opts.gh, limits);
+    const active = listActiveLeases(opts.cwd);
+    const plan = scheduleIssues(withTarget, {
+      limits,
+      concurrency: withTarget.length,
+      activeIssues: active,
+      resolvedDependencies: resolvedDeps,
+    });
+    const blockedEntry = plan.blocked.find((b) => b.number === issue.number);
+    if (blockedEntry) {
+      throw new Error(`Issue #${issue.number} is not ready: ${blockedEntry.reason}`);
+    }
+    const readyEntry = plan.ready.find((r) => r.number === issue.number);
+    if (!readyEntry) {
+      throw new Error(`Issue #${issue.number} is not ready.`);
+    }
+    const singlePlan = scheduleIssues(
+      withTarget.filter((i) => i.number === issue.number || active.has(i.number) || i.state === 'CLOSED'),
+      {
+        limits,
+        concurrency: 1,
+        activeIssues: active,
+        resolvedDependencies: resolvedDeps,
+      },
+    );
+    if (!singlePlan.batch.some((b) => b.number === issue.number)) {
+      throw new Error(`Issue #${issue.number} overlaps scope with an actively running issue.`);
     }
     if (opts.dryRun) {
       log(`[dry-run] would run #${issue.number}: ${issue.title}`);
@@ -194,12 +266,7 @@ export async function runIssues(opts: {
         cwd: opts.cwd,
         config: opts.config,
         gh: opts.gh,
-        issue: {
-          number: issue.number,
-          title: issue.title,
-          body: issue.body,
-          parsed: parsed.parsed,
-        },
+        issue: readyEntry,
         runAgentFn,
         log,
       }),
@@ -211,6 +278,7 @@ export async function runIssues(opts: {
 
   while (true) {
     const issues = await opts.gh.listIssues({ label: opts.config.issueLabel, state: 'all' });
+    const resolvedDeps = await resolveExternalDependencies(issues, opts.gh, limits);
     const active = listActiveLeases(opts.cwd);
     for (const num of attempted) active.add(num);
 
@@ -218,6 +286,7 @@ export async function runIssues(opts: {
       limits,
       concurrency: opts.config.concurrency,
       activeIssues: active,
+      resolvedDependencies: resolvedDeps,
     });
 
     if (plan.batch.length === 0) break;

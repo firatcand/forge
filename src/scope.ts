@@ -139,12 +139,18 @@ export function scheduleIssues(
     readonly limits: SpecLimits;
     readonly concurrency: number;
     readonly activeIssues?: ReadonlySet<number>;
+    readonly resolvedDependencies?: ReadonlyMap<number, 'OPEN' | 'CLOSED'>;
   },
 ): IssuePlan {
   const active = opts.activeIssues ?? new Set<number>();
   const closedNumbers = new Set(
     issues.filter((i) => i.state === 'CLOSED').map((i) => i.number),
   );
+  if (opts.resolvedDependencies) {
+    for (const [num, state] of opts.resolvedDependencies) {
+      if (state === 'CLOSED') closedNumbers.add(num);
+    }
+  }
   const openIssues = [...issues]
     .filter((i) => i.state === 'OPEN')
     .sort((a, b) => a.number - b.number);

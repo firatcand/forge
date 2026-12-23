@@ -1,13 +1,13 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
-  closeSync,
   existsSync,
+  linkSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
   unlinkSync,
-  writeSync,
+  writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { ForgeConfig } from './config.ts';
@@ -21,6 +21,18 @@ export interface WorktreeInfo {
 export interface LeaseHandle {
   readonly path: string;
   readonly release: () => void;
+}
+
+export interface CleanResult {
+  readonly removed: readonly string[];
+  readonly skipped: readonly { readonly path: string; readonly reason: string }[];
+}
+
+interface LeaseRecord {
+  readonly issueNumber: number;
+  readonly pid: number;
+  readonly token: string;
+  readonly acquiredAt: string;
 }
 
 const LEASES_REL = '.forge/leases';
@@ -76,6 +88,12 @@ export async function ensureWorktree(
   mkdirSync(rootDir, { recursive: true });
 
   if (existsSync(join(wtPath, '.git'))) {
+    const current = (await git(wtPath, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+    if (current !== branch) {
+      throw new Error(
+        `Worktree ${wtPath} is on branch "${current}", expected "${branch}". Switch branches or clean the worktree.`,
+      );
+    }
     return { issueNumber, branch, path: wtPath };
   }
 
@@ -104,10 +122,18 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-function readLeasePid(filePath: string): number | null {
+function readLeaseRecord(filePath: string): LeaseRecord | null {
   try {
-    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as { pid?: unknown };
-    return typeof parsed.pid === 'number' ? parsed.pid : null;
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as Partial<LeaseRecord>;
+    if (typeof parsed.pid === 'number' && typeof parsed.token === 'string') {
+      return {
+        issueNumber: typeof parsed.issueNumber === 'number' ? parsed.issueNumber : 0,
+        pid: parsed.pid,
+        token: parsed.token,
+        acquiredAt: typeof parsed.acquiredAt === 'string' ? parsed.acquiredAt : '',
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -117,42 +143,58 @@ export function acquireLease(cwd: string, issueNumber: number): LeaseHandle {
   const dir = resolve(cwd, LEASES_REL);
   mkdirSync(dir, { recursive: true });
   const leasePath = join(dir, `issue-${issueNumber}.json`);
+  const token = randomUUID();
   const payload = JSON.stringify({
     issueNumber,
     pid: process.pid,
+    token,
     acquiredAt: new Date().toISOString(),
-  });
+  } satisfies LeaseRecord);
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const fd = openSync(leasePath, 'wx');
+  // Publish atomically via write-to-temp + hard link (O_EXCL semantics, never exposes empty file).
+  const tmpPath = join(dir, `.issue-${issueNumber}.${process.pid}.${token}.tmp`);
+  writeFileSync(tmpPath, payload, { mode: 0o600 });
+
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        writeSync(fd, payload);
-      } finally {
-        closeSync(fd);
-      }
-      return {
-        path: leasePath,
-        release: () => {
-          try {
+        linkSync(tmpPath, leasePath);
+        return {
+          path: leasePath,
+          release: () => {
+            const current = readLeaseRecord(leasePath);
+            if (current && current.token !== token) return;
+            try {
+              unlinkSync(leasePath);
+            } catch {
+              // Already removed.
+            }
+          },
+        };
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        const existing = readLeaseRecord(leasePath);
+        if (existing === null) {
+          throw new Error(`Issue #${issueNumber} has an unreadable lease file at ${leasePath}.`);
+        }
+        if (isPidAlive(existing.pid)) {
+          throw new Error(`Issue #${issueNumber} is already leased by active process PID ${existing.pid}.`);
+        }
+        // Reclaim stale lease from a dead PID, verifying token has not changed under us.
+        try {
+          if (readLeaseRecord(leasePath)?.token === existing.token) {
             unlinkSync(leasePath);
-          } catch {
-            // Already removed.
           }
-        },
-      };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      const pid = readLeasePid(leasePath);
-      if (pid !== null && isPidAlive(pid)) {
-        throw new Error(`Issue #${issueNumber} is already leased by active process PID ${pid}.`);
+        } catch {
+          // Race with another reclaimer; next iteration decides winner.
+        }
       }
-      // Reclaim stale lease from a terminated process and retry once.
-      try {
-        unlinkSync(leasePath);
-      } catch {
-        // Race with another reclaimer; retry handles it.
-      }
+    }
+  } finally {
+    try {
+      unlinkSync(tmpPath);
+    } catch {
+      // Ignore cleanup error.
     }
   }
   throw new Error(`Failed to acquire lease for issue #${issueNumber}.`);
@@ -166,12 +208,14 @@ export function listActiveLeases(cwd: string): Set<number> {
     const match = LEASE_FILE_RE.exec(name);
     if (!match) continue;
     const filePath = join(dir, name);
-    const pid = readLeasePid(filePath);
-    if (pid !== null && isPidAlive(pid)) {
+    const rec = readLeaseRecord(filePath);
+    if (rec !== null && isPidAlive(rec.pid)) {
       active.add(Number.parseInt(match[1]!, 10));
-    } else {
+    } else if (rec !== null) {
       try {
-        unlinkSync(filePath);
+        if (readLeaseRecord(filePath)?.token === rec.token) {
+          unlinkSync(filePath);
+        }
       } catch {
         // Ignore race.
       }
@@ -206,9 +250,12 @@ export async function cleanWorktrees(
   cwd: string,
   config: ForgeConfig,
   target: ReadonlySet<number> | 'all',
-): Promise<string[]> {
+  opts: { readonly force?: boolean } = {},
+): Promise<CleanResult> {
   const removed: string[] = [];
+  const skipped: { path: string; reason: string }[] = [];
   const rootDir = resolve(cwd, config.worktreeDir);
+  const activeLeases = listActiveLeases(cwd);
 
   if (existsSync(rootDir)) {
     for (const entry of readdirSync(rootDir)) {
@@ -217,13 +264,29 @@ export async function cleanWorktrees(
       const issueNum = Number.parseInt(m[1]!, 10);
       if (target !== 'all' && !target.has(issueNum)) continue;
       const wtPath = join(rootDir, entry);
-      await git(cwd, ['worktree', 'remove', '--force', wtPath]);
+
+      if (activeLeases.has(issueNum)) {
+        skipped.push({ path: wtPath, reason: `issue #${issueNum} is actively leased` });
+        continue;
+      }
+
+      if (!opts.force && existsSync(join(wtPath, '.git'))) {
+        const status = (await git(wtPath, ['status', '--porcelain'])).trim();
+        if (status.length > 0) {
+          skipped.push({
+            path: wtPath,
+            reason: 'worktree has uncommitted or untracked changes (pass --force to discard)',
+          });
+          continue;
+        }
+      }
+
+      await git(cwd, ['worktree', 'remove', ...(opts.force ? ['--force'] : []), wtPath]);
       removed.push(wtPath);
       const branch = issueBranch(issueNum);
       await gitOk(cwd, ['branch', '-D', branch]);
     }
   }
   await gitOk(cwd, ['worktree', 'prune']);
-  listActiveLeases(cwd);
-  return removed;
+  return { removed, skipped };
 }

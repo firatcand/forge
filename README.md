@@ -36,7 +36,9 @@ Every Forge issue must contain these Markdown sections (`forge issue create` and
 
 ```markdown
 ## Spec
-Detailed design, behavior, interfaces, and constraints for this vertical slice.
+Implement stateless JWT authentication middleware covering RS256 token signing, public-key rotation,
+signature and expiry verification, and route-level guards across all protected API endpoints with
+structured 401 error responses and unit tests.
 
 ## Scope
 - `src/auth/**`
@@ -66,7 +68,7 @@ Detailed design, behavior, interfaces, and constraints for this vertical slice.
 | `forge verify <N>` | Run configured `verify` commands inside issue `#N`'s worktree |
 | `forge ship <N>` | Run verify, commit, push, open PR (`Closes #N`), optionally enable auto-merge |
 | `forge run [--issue <N>] [--concurrency <k>] [--agent claude\|codex\|gemini] [--dry-run] [--once] [--json]` | Execute conflict-free ready issues in parallel end-to-end |
-| `forge clean [--all]` | Remove worktrees & local branches for closed issues (or `--all`) |
+| `forge clean [--all] [--force]` | Remove clean worktrees & local branches for closed issues (`--force` discards dirty files) |
 
 ## Configuration (`forge.json`)
 

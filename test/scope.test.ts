@@ -52,15 +52,23 @@ describe('R3: scope overlap & parallel scheduler (src/scope.ts)', () => {
     assert.equal(dirConflict.length, 1);
     assert.equal(dirConflict[0]!.issueNumber, 11);
 
+    // Directory with dots and trailing slash overlaps files beneath it
+    const dotDirOpen: ScheduledIssueInput[] = [
+      { number: 20, title: 'Config.d', body: makeBody({ scope: ['src/config.d/'] }), state: 'OPEN' },
+    ];
+    const dotDirConflict = findScopeConflicts(['src/config.d/a.ts'], [], dotDirOpen, LIMITS);
+    assert.equal(dotDirConflict.length, 1);
+    assert.equal(dotDirConflict[0]!.issueNumber, 20);
+
     // Completely disjoint scope
     const clean = findScopeConflicts(['src/notifications/*.ts'], [], open, LIMITS);
     assert.equal(clean.length, 0);
   });
 
-  it('schedules maximal conflict-free ready wave respecting dependencies and active leases', () => {
+  it('schedules maximal conflict-free ready wave respecting dependencies, external closed deps, and active leases', () => {
     const issues: ScheduledIssueInput[] = [
       { number: 1, title: 'Closed base', body: makeBody({ scope: ['src/core/**'] }), state: 'CLOSED' },
-      { number: 2, title: 'Auth', body: makeBody({ scope: ['src/auth/**'], dependsOn: [1] }), state: 'OPEN' },
+      { number: 2, title: 'Auth', body: makeBody({ scope: ['src/auth/**'], dependsOn: [1, 99] }), state: 'OPEN' },
       { number: 3, title: 'Auth overlap', body: makeBody({ scope: ['src/auth/jwt.ts'] }), state: 'OPEN' },
       { number: 4, title: 'Billing', body: makeBody({ scope: ['src/billing/**'] }), state: 'OPEN' },
       { number: 5, title: 'Blocked on #2', body: makeBody({ scope: ['src/ui/**'], dependsOn: [2] }), state: 'OPEN' },
@@ -72,6 +80,7 @@ describe('R3: scope overlap & parallel scheduler (src/scope.ts)', () => {
       limits: LIMITS,
       concurrency: 3,
       activeIssues: new Set([6]),
+      resolvedDependencies: new Map([[99, 'CLOSED']]),
     });
 
     // Ready issues: #2, #3, #4 (all deps closed, valid specs, not leased)

@@ -59,10 +59,12 @@ const defaultExec: ExecRunner = (bin, args, opts) =>
 interface RawIssue {
   number: number;
   title: string;
-  body: string;
+  body?: string | null;
   state: string;
-  url: string;
+  url?: string;
+  html_url?: string;
   labels?: { name: string }[];
+  pull_request?: unknown;
 }
 
 function normalizeIssue(raw: RawIssue): GitHubIssue {
@@ -71,7 +73,7 @@ function normalizeIssue(raw: RawIssue): GitHubIssue {
     title: raw.title,
     body: raw.body ?? '',
     state: raw.state.toUpperCase() === 'CLOSED' ? 'CLOSED' : 'OPEN',
-    url: raw.url,
+    url: raw.url ?? raw.html_url ?? '',
     labels: (raw.labels ?? []).map((l) => l.name),
   };
 }
@@ -90,20 +92,20 @@ export function createGitHubClient(cwd: string, run: ExecRunner = defaultExec): 
 
   return {
     async listIssues({ label, state }) {
-      const { stdout } = await gh([
-        'issue',
-        'list',
-        '--label',
-        label,
-        '--state',
+      const params = new URLSearchParams({
+        labels: label,
         state,
-        '--limit',
-        '200',
-        '--json',
-        'number,title,body,state,url,labels',
+        per_page: '100',
+      });
+      const { stdout } = await gh([
+        'api',
+        '--paginate',
+        '--slurp',
+        `repos/{owner}/{repo}/issues?${params.toString()}`,
       ]);
-      const parsed = JSON.parse(stdout || '[]') as RawIssue[];
-      return parsed.map(normalizeIssue);
+      const pages = JSON.parse(stdout || '[]') as RawIssue[][];
+      const flat = pages.flat().filter((item) => item.pull_request === undefined);
+      return flat.map(normalizeIssue);
     },
 
     async getIssue(issueNumber) {

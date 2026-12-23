@@ -60,19 +60,37 @@ describe('R5: git worktrees & atomic leases (src/worktree.ts)', () => {
       mkdirSync(join(dir, '.forge/leases'), { recursive: true });
       writeFileSync(
         join(dir, '.forge/leases/issue-15.json'),
-        JSON.stringify({ issueNumber: 15, pid: 99999999, acquiredAt: '2026-01-01T00:00:00Z' }),
+        JSON.stringify({
+          issueNumber: 15,
+          pid: 99999999,
+          token: 'stale-token',
+          acquiredAt: '2026-01-01T00:00:00Z',
+        }),
       );
       const reclaimed = acquireLease(dir, 15);
       reclaimed.release();
 
-      // Commit dirty worktree
+      // Clean refuses dirty worktree unless --force is set
       writeFileSync(join(wt.path, 'feature.txt'), 'hello\n');
+      const skippedDirty = await cleanWorktrees(dir, TEST_CONFIG, new Set([15]));
+      assert.equal(skippedDirty.removed.length, 0);
+      assert.equal(skippedDirty.skipped.length, 1);
+
+      // Commit dirty worktree
       const committed = await commitAllIfDirty(wt.path, 'main', 'feat: resolve #15');
       assert.equal(committed, true);
 
-      // Clean worktree
-      const removed = await cleanWorktrees(dir, TEST_CONFIG, new Set([15]));
+      // Clean refuses actively leased worktree
+      const activeLease = acquireLease(dir, 15);
+      const skippedLeased = await cleanWorktrees(dir, TEST_CONFIG, new Set([15]), { force: true });
+      assert.equal(skippedLeased.removed.length, 0);
+      assert.equal(skippedLeased.skipped.length, 1);
+      activeLease.release();
+
+      // Clean worktree succeeds once clean & unleased
+      const { removed, skipped } = await cleanWorktrees(dir, TEST_CONFIG, new Set([15]));
       assert.equal(removed.length, 1);
+      assert.equal(skipped.length, 0);
       assert.equal(existsSync(wt.path), false);
     } finally {
       rmSync(dir, { recursive: true, force: true });

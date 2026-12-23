@@ -81,6 +81,18 @@ function resolveAgentCommand(
   }
 }
 
+function killTree(pid: number | undefined, signal: NodeJS.Signals, fallback: () => void): void {
+  if (pid && process.platform !== 'win32') {
+    try {
+      process.kill(-pid, signal);
+      return;
+    } catch {
+      // Fall through to direct child kill.
+    }
+  }
+  fallback();
+}
+
 export function runAgent(opts: {
   readonly config: ForgeConfig;
   readonly worktreePath: string;
@@ -94,12 +106,14 @@ export function runAgent(opts: {
   return new Promise((resolvePromise) => {
     const child = spawner(bin, [...args], {
       cwd: opts.worktreePath,
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
     let output = '';
     let timedOut = false;
     let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
 
     const append = (chunk: Buffer | string) => {
       output += chunk.toString();
@@ -111,17 +125,11 @@ export function runAgent(opts: {
     child.stdout?.on('data', append);
     child.stderr?.on('data', append);
 
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGTERM');
-      setTimeout(() => child.kill('SIGKILL'), 5_000).unref();
-    }, opts.config.timeoutMs);
-    timer.unref();
-
     const finish = (exitCode: number) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
       resolvePromise({
         ok: !timedOut && exitCode === 0,
         exitCode,
@@ -130,6 +138,19 @@ export function runAgent(opts: {
         output,
       });
     };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child.pid, 'SIGTERM', () => child.kill('SIGTERM'));
+      killTimer = setTimeout(() => {
+        killTree(child.pid, 'SIGKILL', () => child.kill('SIGKILL'));
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish(-1);
+      }, 2_000);
+      killTimer.unref();
+    }, opts.config.timeoutMs);
+    timer.unref();
 
     child.on('error', (err) => {
       append(`\nspawn error (${bin}): ${err.message}\n`);

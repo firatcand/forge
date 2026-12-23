@@ -69,7 +69,11 @@ function normalizeScopeEntry(raw: string): { value?: string; error?: string } {
   if (parts.some((p) => p === '..')) {
     return { error: `Scope path must not contain "..", got "${cleaned}"` };
   }
-  return { value: cleaned.replace(/\/+$/, '') || '.' };
+  if (cleaned.endsWith('/')) {
+    const dir = cleaned.replace(/\/+$/, '');
+    return { value: dir.length > 0 ? `${dir}/**` : '**' };
+  }
+  return { value: cleaned || '.' };
 }
 
 export function parseAndValidateSpec(body: string, limits: SpecLimits): SpecValidationResult {

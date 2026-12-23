@@ -17,6 +17,7 @@ should not split sections
 ## Scope
 - \`src/auth/**\`
 - ./test/auth/auth.test.ts
+- src/config.d/
 
 ## Acceptance Criteria
 - [ ] Tokens are signed and verified with RS256 keys
@@ -31,7 +32,7 @@ describe('R2: spec parser & validator (src/spec.ts)', () => {
     const res = parseAndValidateSpec(VALID_BODY, LIMITS);
     assert.equal(res.ok, true);
     if (!res.ok) return;
-    assert.deepEqual(res.parsed.scope, ['src/auth/**', 'test/auth/auth.test.ts']);
+    assert.deepEqual(res.parsed.scope, ['src/auth/**', 'test/auth/auth.test.ts', 'src/config.d/**']);
     assert.equal(res.parsed.acceptanceCriteria.length, 2);
     assert.deepEqual(res.parsed.dependsOn, [4, 12]);
     assert.match(res.parsed.spec, /Fake Heading Inside Code Fence/);
