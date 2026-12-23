@@ -1,0 +1,19 @@
+{
+  "baseBranch": "main",
+  "issueLabel": "forge",
+  "agent": "claude",
+  "concurrency": 3,
+  "verify": [
+    "npm run typecheck",
+    "npm run lint",
+    "npm test",
+    "npm run build",
+    "npm run test:pack",
+    "npm run prove:minimal"
+  ],
+  "autoMerge": false,
+  "worktreeDir": ".forge/worktrees",
+  "timeoutMs": 1800000,
+  "minSpecChars": 120,
+  "minAcceptanceCriteria": 2
+}

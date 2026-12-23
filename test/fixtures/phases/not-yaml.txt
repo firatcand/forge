@@ -1,3 +1,0 @@
-{{ broken yaml [
-  - this is: : not
-    valid:
