@@ -142,6 +142,14 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run build
-      # npm Trusted Publishing (OIDC) requires npm >= 11.5.1 and NO NODE_AUTH_TOKEN.
+      # Supports both NPM_TOKEN (when configured) and npm Trusted Publishing OIDC
+      # (when NPM_TOKEN is unset). npm >= 11.5.1 is required for OIDC.
       - run: npm install -g npm@latest
-      - run: npm publish --provenance --access public
+      - name: Publish to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          fi
+          npm publish --provenance --access public
