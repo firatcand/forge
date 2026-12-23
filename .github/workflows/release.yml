@@ -11,16 +11,17 @@ name: Release
 #      uploaded dist against PROD-ONLY dependencies — catches any runtime
 #      import that accidentally resolves to a devDependency (Codex P1 on
 #      the original PR diff). Mirrors ci.yml's smoke job exactly.
-#   4. `publish` runs `npm publish --provenance` with NPM_TOKEN. The
-#      `--provenance` flag attaches a cryptographic SLSA attestation that
+#   4. `publish` runs `npm publish --provenance --access public` using npm
+#      Trusted Publishing (GitHub Actions OIDC — zero NPM_TOKEN secret needed).
+#      The `--provenance` flag attaches a cryptographic SLSA attestation that
 #      adopters can verify with `npm audit signatures`.
 #
 # Security: GITHUB_REF_NAME is consumed via env var (safe), never via
 #   shell interpolation of untrusted ${{ github.event.* }} fields.
 #
-# Required secret: `NPM_TOKEN` — granular automation token, scoped to
-#   the @firatcand/forge package, publish permission only. See
-#   CONTRIBUTING.md §Releasing for setup.
+# Trusted Publisher setup on npmjs.com (@firatcand/forge → Settings → Trusted
+#   Publisher → GitHub Actions): owner `firatcand`, repo `forge`, workflow
+#   filename `auto-tag.yml` (and optionally `release.yml` for manual tag pushes).
 
 on:
   push:
@@ -130,18 +131,17 @@ jobs:
     name: npm publish --provenance
     needs: smoke
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.x'
+          node-version: '24.x'
           cache: 'npm'
-          # registry-url tells `npm publish` where to send + how to read
-          # NODE_AUTH_TOKEN. Without it, npm uses the local config which
-          # has no token in a CI runner.
-          registry-url: 'https://registry.npmjs.org'
       - run: npm ci
       - run: npm run build
+      # npm Trusted Publishing (OIDC) requires npm >= 11.5.1 and NO NODE_AUTH_TOKEN.
+      - run: npm install -g npm@latest
       - run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
