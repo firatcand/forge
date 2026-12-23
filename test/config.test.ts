@@ -20,7 +20,7 @@ describe('R1: config (src/config.ts)', () => {
       const { path, config } = initConfig(dir);
       assert.equal(path, join(dir, CONFIG_FILE));
       assert.deepEqual(config.verify, ['npm run typecheck', 'npm run test']);
-      assert.equal(config.agent, 'claude');
+      assert.equal(config.issueLabel, 'forge');
       assert.equal(existsSync(join(dir, 'CLAUDE.md')), false);
       assert.equal(existsSync(join(dir, 'AGENTS.md')), false);
 
@@ -32,29 +32,24 @@ describe('R1: config (src/config.ts)', () => {
     }
   });
 
-  it('loads valid config and rejects malformed fields', () => {
+  it('loads valid config, ignores legacy v1 keys, and rejects malformed fields', () => {
     const dir = makeTempDir();
     try {
       assert.throws(() => loadConfig(dir), /Missing forge\.json/);
 
       writeFileSync(
         join(dir, CONFIG_FILE),
-        JSON.stringify({ agent: 'codex', concurrency: 4, autoMerge: true }),
+        JSON.stringify({ concurrency: 4, baseBranch: 'main', agent: 'claude' }),
       );
       const loaded = loadConfig(dir);
-      assert.equal(loaded.agent, 'codex');
       assert.equal(loaded.concurrency, 4);
-      assert.equal(loaded.autoMerge, true);
       assert.equal(loaded.issueLabel, 'forge');
-
-      writeFileSync(join(dir, CONFIG_FILE), JSON.stringify({ agent: 'unknown' }));
-      assert.throws(() => loadConfig(dir), /"agent" must be one of/);
 
       writeFileSync(join(dir, CONFIG_FILE), JSON.stringify({ concurrency: 0 }));
       assert.throws(() => loadConfig(dir), /"concurrency" must be a positive integer/);
 
-      writeFileSync(join(dir, CONFIG_FILE), JSON.stringify({ agentCommand: [] }));
-      assert.throws(() => loadConfig(dir), /"agentCommand" must contain at least/);
+      writeFileSync(join(dir, CONFIG_FILE), JSON.stringify({ verify: [''] }));
+      assert.throws(() => loadConfig(dir), /"verify" must be an array of non-empty strings/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

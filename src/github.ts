@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { parseAndValidateSpec, type SpecLimits } from './spec.ts';
 
 export interface GitHubIssue {
   readonly number: number;
@@ -7,13 +8,6 @@ export interface GitHubIssue {
   readonly state: 'OPEN' | 'CLOSED';
   readonly url: string;
   readonly labels: readonly string[];
-}
-
-export interface GitHubPr {
-  readonly number: number;
-  readonly url: string;
-  readonly state: string;
-  readonly headRefName: string;
 }
 
 export type ExecRunner = (
@@ -26,14 +20,6 @@ export interface GitHubClient {
   listIssues(opts: { label: string; state: 'open' | 'closed' | 'all' }): Promise<GitHubIssue[]>;
   getIssue(issueNumber: number): Promise<GitHubIssue>;
   createIssue(opts: { title: string; body: string; label: string }): Promise<GitHubIssue>;
-  findOpenPr(branch: string): Promise<GitHubPr | null>;
-  createPr(opts: {
-    branch: string;
-    baseBranch: string;
-    title: string;
-    body: string;
-  }): Promise<GitHubPr>;
-  enableAutoMerge(prNumber: number): Promise<void>;
 }
 
 const defaultExec: ExecRunner = (bin, args, opts) =>
@@ -139,55 +125,35 @@ export function createGitHubClient(cwd: string, run: ExecRunner = defaultExec): 
         labels: [label],
       };
     },
-
-    async findOpenPr(branch) {
-      const { stdout } = await gh([
-        'pr',
-        'list',
-        '--head',
-        branch,
-        '--state',
-        'open',
-        '--limit',
-        '1',
-        '--json',
-        'number,url,state,headRefName',
-      ]);
-      const list = JSON.parse(stdout || '[]') as GitHubPr[];
-      return list[0] ?? null;
-    },
-
-    async createPr({ branch, baseBranch, title, body }) {
-      const { stdout } = await gh(
-        [
-          'pr',
-          'create',
-          '--head',
-          branch,
-          '--base',
-          baseBranch,
-          '--title',
-          title,
-          '--body-file',
-          '-',
-        ],
-        body,
-      );
-      const url = stdout.trim().split('\n').pop()?.trim() ?? '';
-      const numMatch = /\/pull\/(\d+)$/.exec(url);
-      if (!numMatch) {
-        throw new Error(`Could not parse created PR number from gh output: "${stdout.trim()}"`);
-      }
-      return {
-        number: Number.parseInt(numMatch[1]!, 10),
-        url,
-        state: 'OPEN',
-        headRefName: branch,
-      };
-    },
-
-    async enableAutoMerge(prNumber) {
-      await gh(['pr', 'merge', String(prNumber), '--auto', '--squash']);
-    },
   };
+}
+
+export async function resolveExternalDependencies(
+  issues: readonly GitHubIssue[],
+  gh: GitHubClient,
+  limits: SpecLimits,
+): Promise<Map<number, 'OPEN' | 'CLOSED'>> {
+  const known = new Set(issues.map((i) => i.number));
+  const external = new Set<number>();
+  for (const issue of issues) {
+    if (issue.state !== 'OPEN') continue;
+    const parsed = parseAndValidateSpec(issue.body, limits);
+    if (!parsed.ok) continue;
+    for (const dep of parsed.parsed.dependsOn) {
+      if (!known.has(dep)) external.add(dep);
+    }
+  }
+
+  const resolved = new Map<number, 'OPEN' | 'CLOSED'>();
+  await Promise.all(
+    [...external].map(async (depNum) => {
+      try {
+        const dep = await gh.getIssue(depNum);
+        resolved.set(depNum, dep.state);
+      } catch {
+        // Leave unresolved (treated as not closed).
+      }
+    }),
+  );
+  return resolved;
 }

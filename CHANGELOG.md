@@ -4,6 +4,21 @@ All notable changes to forge are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
+### Breaking Changes — Delegate Worktrees & Execution to Native Orchestrators (98.0% Smaller than v0.4.5)
+
+Forge is now a pure deterministic **GitHub Issue Spec Validator, Multi-Wave Parallel DAG Planner, and Verifier** designed to pair with native worktrees (such as T3 Code).
+
+#### Added
+- **`forge issue graph [--json]`:** Computes and renders the full multi-wave execution DAG (`Wave 1`, `Wave 2`, ...) respecting both `## Depends On` links (including unlabeled external GitHub issues) and pairwise `## Scope` conflicts, with explicit dependency cycle reporting.
+- **`forge verify` in current working directory:** Runs configured `verify` commands directly inside any native worktree or repo root without requiring Forge-managed worktree paths.
+
+#### Removed
+- Removed Forge-managed worktree, lease, agent-spawning, and PR shipping layers (`src/worktree.ts`, `src/agent.ts`, `src/pipeline.ts`; `forge worktree`, `forge run`, `forge ship`, `forge clean`) so native worktrees (e.g. T3 Code) own worktree creation, parallel agent execution, PR tracking, and cleanup on settle.
+- Simplified `forge.json` to `issueLabel`, `concurrency`, `verify`, `timeoutMs`, `minSpecChars`, and `minAcceptanceCriteria` (unknown v1 keys are ignored cleanly).
+- Reduced `src/` to **6 files / 1,118 LOC** (-98.0% vs v0.4.5) and bundle size to **26.8 kB** (0 runtime npm dependencies).
+
 ## [1.0.0] - 2026-12-23
 
 ### Breaking Changes — Deterministic Clean-Slate Rewrite (96.9% Smaller)
