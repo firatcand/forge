@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -17,16 +17,11 @@ function runCli(args: readonly string[], cwd: string) {
   });
 }
 
-describe('R9: CLI entrypoint (src/bin/forge.ts)', () => {
-  it('supports --version, --help, init, worktree, verify, and rejects invalid specs', () => {
+describe('R6: CLI entrypoint (src/bin/forge.ts)', () => {
+  it('supports --version, --help, init, verify in cwd, and rejects invalid specs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'forge-cli-'));
     try {
-      execFileSync('git', ['init', '-b', 'main'], { cwd: dir });
-      execFileSync('git', ['config', 'user.email', 'test@forge.dev'], { cwd: dir });
-      execFileSync('git', ['config', 'user.name', 'Forge Test'], { cwd: dir });
       writeFileSync(join(dir, 'README.md'), 'hi\n');
-      execFileSync('git', ['add', '.'], { cwd: dir });
-      execFileSync('git', ['commit', '-m', 'init'], { cwd: dir });
 
       const ver = runCli(['--version'], dir);
       assert.equal(ver.status, 0);
@@ -34,27 +29,18 @@ describe('R9: CLI entrypoint (src/bin/forge.ts)', () => {
 
       const help = runCli(['--help'], dir);
       assert.equal(help.status, 0);
-      assert.match(help.stdout, /forge issue create/);
-      assert.match(help.stdout, /forge run/);
+      assert.match(help.stdout, /forge issue graph/);
+      assert.match(help.stdout, /forge verify/);
 
       const init = runCli(['init'], dir);
       assert.equal(init.status, 0);
       assert.equal(existsSync(join(dir, 'forge.json')), true);
 
-      // Update verify to a simple deterministic command and run worktree + verify
-      writeFileSync(
-        join(dir, 'forge.json'),
-        JSON.stringify({ baseBranch: 'main', verify: ['test -f README.md'] }),
-      );
-      const wt = runCli(['worktree', '9'], dir);
-      assert.equal(wt.status, 0);
-      assert.match(wt.stdout, /forge\/issue-9/);
-
-      const verCmd = runCli(['verify', '9'], dir);
+      writeFileSync(join(dir, 'forge.json'), JSON.stringify({ verify: ['test -f README.md'] }));
+      const verCmd = runCli(['verify'], dir);
       assert.equal(verCmd.status, 0);
       assert.match(verCmd.stdout, /PASS/);
 
-      // Weak spec fails validation deterministically without needing GitHub
       const badSpec = join(dir, 'bad.md');
       writeFileSync(badSpec, '## Spec\ntoo short\n');
       const val = runCli(['issue', 'validate', badSpec], dir);

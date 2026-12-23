@@ -2,13 +2,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFIG_FILE, initConfig, loadConfig, type AgentKind } from '../config.ts';
-import { createGitHubClient } from '../github.ts';
-import { resolveExternalDependencies, runIssues, shipIssue } from '../pipeline.ts';
-import { findScopeConflicts, scheduleIssues } from '../scope.ts';
+import { CONFIG_FILE, initConfig, loadConfig } from '../config.ts';
+import { createGitHubClient, resolveExternalDependencies } from '../github.ts';
+import { findScopeConflicts, planWaves, scheduleIssues } from '../scope.ts';
 import { parseAndValidateSpec } from '../spec.ts';
 import { runVerify } from '../verify.ts';
-import { cleanWorktrees, ensureWorktree, listActiveLeases } from '../worktree.ts';
 
 function readVersion(): string {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -53,20 +51,16 @@ function parseIssueNumber(raw: string | undefined): number {
 function printHelp(version: string): void {
   console.log(
     [
-      `forge ${version} — deterministic GitHub issue & parallel worktree runner`,
+      `forge ${version} — deterministic GitHub issue spec validator, parallel DAG planner, and verifier`,
       '',
       'Usage:',
       '  forge init [--force]                                   Create forge.json',
       '  forge issue create --title <t> [--file <p>|--body <b>] Validate spec & scope, create GitHub issue',
       '                     [--allow-overlap]',
       '  forge issue validate <file | #N>                       Validate spec structure & scope overlap',
-      '  forge issue list [--ready] [--json]                    List open issues, deps, scope, ready state',
-      '  forge worktree <N>                                     Prepare isolated git worktree for issue #N',
-      '  forge verify <N>                                       Run configured verify commands in worktree',
-      '  forge ship <N>                                         Verify, commit, push, open PR (Closes #N)',
-      '  forge run [--issue <N>] [--concurrency <k>]            Run ready issues in parallel worktrees',
-      '            [--agent claude|codex|gemini] [--dry-run] [--once] [--json]',
-      '  forge clean [--all] [--force]                          Remove worktrees/branches for closed issues',
+      '  forge issue list [--ready] [--json]                    List ready issues, parallel batch, and blocked state',
+      '  forge issue graph [--json]                             Show full multi-wave parallel execution DAG',
+      '  forge verify                                           Run configured verify commands in current directory',
       '  forge --version | --help',
       '',
       'Required GitHub issue spec sections:',
@@ -179,11 +173,9 @@ async function handleIssue(args: readonly string[], cwd: string): Promise<number
   if (sub === 'list') {
     const issues = await gh.listIssues({ label: config.issueLabel, state: 'all' });
     const resolvedDeps = await resolveExternalDependencies(issues, gh, limits);
-    const active = listActiveLeases(cwd);
     const plan = scheduleIssues(issues, {
       limits,
       concurrency: config.concurrency,
-      activeIssues: active,
       resolvedDependencies: resolvedDeps,
     });
     const onlyReady = rest.includes('--ready');
@@ -210,7 +202,42 @@ async function handleIssue(args: readonly string[], cwd: string): Promise<number
     return 0;
   }
 
-  throw new Error(`Unknown issue subcommand "${sub ?? ''}". Expected: create, validate, list.`);
+  if (sub === 'graph') {
+    const issues = await gh.listIssues({ label: config.issueLabel, state: 'all' });
+    const resolvedDeps = await resolveExternalDependencies(issues, gh, limits);
+    const graph = planWaves(issues, {
+      limits,
+      concurrency: config.concurrency,
+      resolvedDependencies: resolvedDeps,
+    });
+
+    if (rest.includes('--json')) {
+      console.log(JSON.stringify(graph, null, 2));
+      return 0;
+    }
+
+    if (graph.waves.length === 0 && graph.blocked.length === 0) {
+      console.log('No open Forge issues.');
+      return 0;
+    }
+
+    graph.waves.forEach((wave, idx) => {
+      console.log(`Wave ${idx + 1} (${wave.length} parallel):`);
+      for (const item of wave) {
+        const deps = item.dependsOn.length > 0 ? ` <- ${item.dependsOn.map((d) => `#${d}`).join(', ')}` : '';
+        console.log(`  #${item.number} ${item.title} [${item.scope.join(', ')}]${deps}`);
+      }
+    });
+    if (graph.blocked.length > 0) {
+      console.log(`Blocked (${graph.blocked.length}):`);
+      for (const b of graph.blocked) {
+        console.log(`  #${b.number} ${b.title} — ${b.reason}`);
+      }
+    }
+    return 0;
+  }
+
+  throw new Error(`Unknown issue subcommand "${sub ?? ''}". Expected: create, validate, list, graph.`);
 }
 
 async function main(): Promise<number> {
@@ -240,91 +267,14 @@ async function main(): Promise<number> {
     return handleIssue(rest, cwd);
   }
 
-  const config = loadConfig(cwd);
-
-  if (cmd === 'worktree') {
-    const num = parseIssueNumber(rest[0]);
-    const wt = await ensureWorktree(cwd, config, num);
-    console.log(`${wt.path} (${wt.branch})`);
-    return 0;
-  }
-
   if (cmd === 'verify') {
-    const num = parseIssueNumber(rest[0]);
-    const wt = await ensureWorktree(cwd, config, num);
-    const res = await runVerify(wt.path, config.verify, { timeoutMs: config.timeoutMs });
+    const config = loadConfig(cwd);
+    const res = await runVerify(cwd, config.verify, { timeoutMs: config.timeoutMs });
     for (const step of res.steps) {
       console.log(`${step.ok ? 'PASS' : 'FAIL'} [${step.durationMs}ms] ${step.command}`);
       if (!step.ok && step.output.trim()) console.error(step.output.trim());
     }
     return res.ok ? 0 : 1;
-  }
-
-  const gh = createGitHubClient(cwd);
-
-  if (cmd === 'ship') {
-    const num = parseIssueNumber(rest[0]);
-    const res = await shipIssue({ cwd, config, gh, issueNumber: num });
-    console.log(`Shipped #${res.issueNumber} -> ${res.prUrl}${res.autoMergeEnabled ? ' (auto-merge enabled)' : ''}`);
-    return 0;
-  }
-
-  if (cmd === 'run') {
-    const issueFlag = readFlag(rest, '--issue');
-    const concFlag = readFlag(rest, '--concurrency');
-    const agentFlag = readFlag(rest, '--agent');
-    const dryRun = rest.includes('--dry-run');
-    const once = rest.includes('--once');
-    const asJson = rest.includes('--json');
-
-    let effectiveConfig = config;
-    if (concFlag !== undefined) {
-      const c = Number.parseInt(concFlag, 10);
-      if (!Number.isInteger(c) || c < 1) throw new Error('--concurrency must be a positive integer.');
-      effectiveConfig = { ...effectiveConfig, concurrency: c };
-    }
-    if (agentFlag !== undefined) {
-      if (agentFlag !== 'claude' && agentFlag !== 'codex' && agentFlag !== 'gemini') {
-        throw new Error('--agent must be one of claude, codex, gemini.');
-      }
-      effectiveConfig = { ...effectiveConfig, agent: agentFlag as AgentKind };
-    }
-
-    const outcomes = await runIssues({
-      cwd,
-      config: effectiveConfig,
-      gh,
-      ...(issueFlag !== undefined ? { issueNumber: parseIssueNumber(issueFlag) } : {}),
-      dryRun,
-      once,
-      log: (line) => {
-        if (!asJson) console.log(line);
-      },
-    });
-
-    if (asJson) {
-      console.log(JSON.stringify(outcomes, null, 2));
-    } else if (!dryRun && outcomes.length === 0) {
-      console.log('No ready issues to run.');
-    }
-
-    return outcomes.some((o) => o.status === 'failed') ? 1 : 0;
-  }
-
-  if (cmd === 'clean') {
-    const all = rest.includes('--all');
-    const force = rest.includes('--force');
-    let target: ReadonlySet<number> | 'all' = 'all';
-    if (!all) {
-      const closed = await gh.listIssues({ label: config.issueLabel, state: 'closed' });
-      target = new Set(closed.map((i) => i.number));
-    }
-    const { removed, skipped } = await cleanWorktrees(cwd, config, target, { force });
-    console.log(`Removed ${removed.length} worktree(s).`);
-    for (const s of skipped) {
-      console.error(`Skipped ${s.path}: ${s.reason}`);
-    }
-    return skipped.length > 0 ? 1 : 0;
   }
 
   throw new Error(`Unknown command "${cmd}". Run \`forge --help\` for usage.`);

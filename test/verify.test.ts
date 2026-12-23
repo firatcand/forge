@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { runVerify } from '../src/verify.ts';
 
-describe('R7: deterministic verification gate (src/verify.ts)', () => {
+describe('R5: deterministic verification gate (src/verify.ts)', () => {
   it('runs verify commands sequentially and stops on first failure', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'forge-verify-'));
     try {

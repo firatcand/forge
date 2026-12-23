@@ -36,11 +36,8 @@ const REQUIREMENT_MAP = {
   'src/spec.ts': { req: 'R2', test: 'test/spec.test.ts' },
   'src/scope.ts': { req: 'R3', test: 'test/scope.test.ts' },
   'src/github.ts': { req: 'R4', test: 'test/github.test.ts' },
-  'src/worktree.ts': { req: 'R5', test: 'test/worktree.test.ts' },
-  'src/agent.ts': { req: 'R6', test: 'test/agent.test.ts' },
-  'src/verify.ts': { req: 'R7', test: 'test/verify.test.ts' },
-  'src/pipeline.ts': { req: 'R8', test: 'test/pipeline.test.ts' },
-  'src/bin/forge.ts': { req: 'R9', test: 'test/cli.test.ts' },
+  'src/verify.ts': { req: 'R5', test: 'test/verify.test.ts' },
+  'src/bin/forge.ts': { req: 'R6', test: 'test/cli.test.ts' },
 };
 
 const FORBIDDEN_PROMPT_ASSETS = [
@@ -167,7 +164,7 @@ for (const f of allSrcFiles) {
     fail(`T2 violated: file ${rel} has no mapped requirement in REQUIREMENT_MAP`);
   }
 }
-console.log(`✓ T2: ${allSrcFiles.length}/${allSrcFiles.length} src files reachable from src/bin/forge.ts and mapped 1-to-1 to R1..R9`);
+console.log(`✓ T2: ${allSrcFiles.length}/${allSrcFiles.length} src files reachable from src/bin/forge.ts and mapped 1-to-1 to R1..R6`);
 
 // ── T3: 100% Runtime Value Export Usage + Ablation ─────────────────────────────
 const importedBySrc = new Map();

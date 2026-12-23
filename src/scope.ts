@@ -26,6 +26,18 @@ export interface IssuePlan {
   readonly blocked: readonly { readonly number: number; readonly title: string; readonly reason: string }[];
 }
 
+export interface WaveEntry {
+  readonly number: number;
+  readonly title: string;
+  readonly scope: readonly string[];
+  readonly dependsOn: readonly number[];
+}
+
+export interface WaveGraph {
+  readonly waves: readonly (readonly WaveEntry[])[];
+  readonly blocked: readonly { readonly number: number; readonly title: string; readonly reason: string }[];
+}
+
 // Single-segment glob intersection (supports `*` and `?`).
 function segmentsOverlap(a: string, b: string): boolean {
   const m = a.length;
@@ -58,8 +70,6 @@ function toSegments(pattern: string): string[] {
   const clean = pattern.replace(/\/+$/, '');
   if (clean === '' || clean === '.') return ['**'];
   const segs = clean.split('/').filter(Boolean);
-  // Treat bare directory-like prefixes (no glob chars and no file extension in last segment)
-  // conservatively as matching everything beneath them as well as the path itself.
   const last = segs[segs.length - 1]!;
   if (!/[*?]/.test(last) && !last.includes('.')) {
     return [...segs, '**'];
@@ -138,11 +148,9 @@ export function scheduleIssues(
   opts: {
     readonly limits: SpecLimits;
     readonly concurrency: number;
-    readonly activeIssues?: ReadonlySet<number>;
     readonly resolvedDependencies?: ReadonlyMap<number, 'OPEN' | 'CLOSED'>;
   },
 ): IssuePlan {
-  const active = opts.activeIssues ?? new Set<number>();
   const closedNumbers = new Set(
     issues.filter((i) => i.state === 'CLOSED').map((i) => i.number),
   );
@@ -155,17 +163,11 @@ export function scheduleIssues(
     .filter((i) => i.state === 'OPEN')
     .sort((a, b) => a.number - b.number);
 
-  const activeScopes: (readonly string[])[] = [];
   const ready: ReadyIssue[] = [];
   const blocked: { number: number; title: string; reason: string }[] = [];
 
   for (const issue of openIssues) {
     const res = parseAndValidateSpec(issue.body, opts.limits);
-    if (active.has(issue.number)) {
-      if (res.ok) activeScopes.push(res.parsed.scope);
-      blocked.push({ number: issue.number, title: issue.title, reason: 'leased / in progress' });
-      continue;
-    }
     if (!res.ok) {
       blocked.push({
         number: issue.number,
@@ -192,7 +194,7 @@ export function scheduleIssues(
   }
 
   const batch: ReadyIssue[] = [];
-  const claimedScopes: (readonly string[])[] = [...activeScopes];
+  const claimedScopes: (readonly string[])[] = [];
   for (const issue of ready) {
     if (batch.length >= opts.concurrency) break;
     const collides = claimedScopes.some((s) => overlappingPairs(issue.parsed.scope, s).length > 0);
@@ -203,4 +205,96 @@ export function scheduleIssues(
   }
 
   return { ready, batch, blocked };
+}
+
+export function planWaves(
+  issues: readonly ScheduledIssueInput[],
+  opts: {
+    readonly limits: SpecLimits;
+    readonly concurrency: number;
+    readonly resolvedDependencies?: ReadonlyMap<number, 'OPEN' | 'CLOSED'>;
+  },
+): WaveGraph {
+  const done = new Set(issues.filter((i) => i.state === 'CLOSED').map((i) => i.number));
+  if (opts.resolvedDependencies) {
+    for (const [num, state] of opts.resolvedDependencies) {
+      if (state === 'CLOSED') done.add(num);
+    }
+  }
+
+  const openSorted = [...issues]
+    .filter((i) => i.state === 'OPEN')
+    .sort((a, b) => a.number - b.number);
+
+  const remaining: ReadyIssue[] = [];
+  const blocked: { number: number; title: string; reason: string }[] = [];
+
+  for (const issue of openSorted) {
+    const res = parseAndValidateSpec(issue.body, opts.limits);
+    if (!res.ok) {
+      blocked.push({
+        number: issue.number,
+        title: issue.title,
+        reason: `invalid spec: ${res.errors[0]}`,
+      });
+      continue;
+    }
+    remaining.push({
+      number: issue.number,
+      title: issue.title,
+      body: issue.body,
+      parsed: res.parsed,
+    });
+  }
+
+  const waves: WaveEntry[][] = [];
+  const pool = [...remaining];
+
+  while (pool.length > 0) {
+    const wave: ReadyIssue[] = [];
+    const claimedScopes: (readonly string[])[] = [];
+
+    for (const item of pool) {
+      if (wave.length >= opts.concurrency) break;
+      const depsMet = item.parsed.dependsOn.every((dep) => done.has(dep));
+      if (!depsMet) continue;
+      const collides = claimedScopes.some((s) => overlappingPairs(item.parsed.scope, s).length > 0);
+      if (collides) continue;
+      wave.push(item);
+      claimedScopes.push(item.parsed.scope);
+    }
+
+    if (wave.length === 0) {
+      // Remaining open valid issues are blocked on external open/missing issues or form a cycle.
+      const remainingNums = new Set(pool.map((p) => p.number));
+      for (const item of pool) {
+        const unmet = item.parsed.dependsOn.filter((dep) => !done.has(dep));
+        const hasCycleDep = unmet.some((dep) => remainingNums.has(dep));
+        blocked.push({
+          number: item.number,
+          title: item.title,
+          reason: hasCycleDep
+            ? `dependency cycle or blocked chain involving ${unmet.map((d) => `#${d}`).join(', ')}`
+            : `waiting on external open/missing ${unmet.map((d) => `#${d}`).join(', ')}`,
+        });
+      }
+      break;
+    }
+
+    const chosen = new Set(wave.map((w) => w.number));
+    waves.push(
+      wave.map((w) => ({
+        number: w.number,
+        title: w.title,
+        scope: w.parsed.scope,
+        dependsOn: w.parsed.dependsOn,
+      })),
+    );
+    for (const num of chosen) done.add(num);
+    for (let i = pool.length - 1; i >= 0; i--) {
+      if (chosen.has(pool[i]!.number)) pool.splice(i, 1);
+    }
+  }
+
+  return { waves, blocked };
 }

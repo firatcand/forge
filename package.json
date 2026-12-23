@@ -1,7 +1,7 @@
 {
   "name": "@firatcand/forge",
-  "version": "1.0.0",
-  "description": "Deterministic GitHub issue spec validator and parallel git worktree runner for coding agents (Claude Code, Codex, Gemini)",
+  "version": "2.0.0",
+  "description": "Deterministic GitHub issue spec validator, parallel wave DAG planner, and verifier (pairs with native T3 Code worktrees)",
   "type": "module",
   "bin": {
     "forge": "dist/forge.cjs"
