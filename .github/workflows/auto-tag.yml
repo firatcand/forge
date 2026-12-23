@@ -20,6 +20,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 # Granted at the top level so the reusable release workflows inherit them:
 #   contents: write  → push the tag (detect) + create the GitHub Release
@@ -67,6 +68,11 @@ jobs:
           TAG="v${VERSION}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "Tag ${TAG} already exists — proceeding because workflow_dispatch was triggered."
+              echo "released=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "Tag ${TAG} already exists — no release."
             echo "released=false" >> "$GITHUB_OUTPUT"
             exit 0
